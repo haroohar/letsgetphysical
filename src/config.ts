@@ -13,6 +13,14 @@ export interface Config {
   allowedImageHosts: string[];
   maxImageBytes: number;
   previewTtlMs: number;
+  workerUrl: string;
+  /** null = semantic review disabled (test mode only). */
+  openai: {
+    apiKey: string;
+    visionModel: string;
+    moderationModel: string;
+    reasoningEffort: string;
+  } | null;
 }
 
 export class ConfigError extends Error {}
@@ -27,6 +35,24 @@ export function loadConfig(env: Env = process.env): Config {
   const mode: Mode = live ? "live" : "test";
   checkKeysMatchMode(mode, env);
 
+  const semanticOff = env.SEMANTIC_REVIEW === "off";
+  if (env.SEMANTIC_REVIEW && !["on", "off"].includes(env.SEMANTIC_REVIEW)) {
+    throw new ConfigError(`SEMANTIC_REVIEW must be "on" or "off", got "${env.SEMANTIC_REVIEW}"`);
+  }
+  if (mode === "live" && semanticOff) throw new ConfigError("SEMANTIC_REVIEW can't be off in live mode");
+  if ((mode === "live" || env.SEMANTIC_REVIEW === "on") && !env.OPENAI_API_KEY) {
+    throw new ConfigError("OPENAI_API_KEY is required for the semantic review" + (mode === "live" ? " in live mode" : ""));
+  }
+  const openai =
+    env.OPENAI_API_KEY && !semanticOff
+      ? {
+          apiKey: env.OPENAI_API_KEY,
+          visionModel: env.OPENAI_VISION_MODEL ?? "gpt-5.5",
+          moderationModel: env.OPENAI_MODERATION_MODEL ?? "omni-moderation-latest",
+          reasoningEffort: env.OPENAI_REASONING_EFFORT ?? "low",
+        }
+      : null;
+
   const port = Number(env.PORT ?? 8787);
   if (!Number.isInteger(port) || port <= 0) throw new ConfigError(`Invalid PORT "${env.PORT}"`);
 
@@ -40,6 +66,8 @@ export function loadConfig(env: Env = process.env): Config {
       .filter(Boolean),
     maxImageBytes: 25 * 1024 * 1024,
     previewTtlMs: 30 * 60 * 1000,
+    workerUrl: env.WORKER_URL ?? "http://127.0.0.1:8788",
+    openai,
   };
 }
 

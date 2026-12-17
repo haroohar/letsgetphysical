@@ -97,7 +97,8 @@
     } else if (r && (r.verdict === "fix_needed" || r.verdict === "reject") && !p) {
       html += '<h2>' + (r.verdict === "reject" ? "We can't print this image" : "This image needs a fix first") + '</h2>'
         + '<ul class="reasons">' + (r.reasons || []).map((x) => '<li>' + esc(x.detail) + (x.where ? ' <span class="muted">(' + esc(x.where) + ')</span>' : "") + '</li>').join("") + '</ul>';
-      if (r.regeneration_prompt) html += '<div class="prompt">' + esc(r.regeneration_prompt) + '</div><div class="row"><button class="primary" data-act="regen">Regenerate it</button><button data-act="add">Upload a different image</button></div>';
+      if (r.alternative && (r.alternative.allowed_sizes || []).length) html += '<div class="row"><button class="primary" data-act="alt">Print it with the bars trimmed</button></div>';
+      if (r.regeneration_prompt) html += '<div class="prompt">' + esc(r.regeneration_prompt) + '</div><div class="row"><button ' + (r.alternative ? "" : 'class="primary" ') + 'data-act="regen">Regenerate it</button><button data-act="add">Upload a different image</button></div>';
     } else {
       if (r && r.sizes) {
         html += '<h2>Framed fine-art print</h2>'
@@ -127,6 +128,7 @@
     else if (b.dataset.act === "add") addImage();
     else if (b.dataset.act === "preview") preview();
     else if (b.dataset.act === "order") order();
+    else if (b.dataset.act === "alt") { const r = state.result; load({ ...r.alternative, frames: r.frames, environment: r.environment, alternative: undefined }); }
     else if (b.dataset.act === "regen") regenerate(state.result.regeneration_prompt);
   });
 

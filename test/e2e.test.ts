@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { Store } from "../src/store.js";
+import { cleanVision, downMetrics, fakeMetrics, fakeReviewer } from "./fakes.js";
 
 const images: Record<string, Buffer> = {};
 let fileServer: Server;
@@ -19,15 +20,25 @@ let appServer: Server;
 let fileBase: string;
 let appBase: string;
 let client: Client;
+let downApp: ReturnType<typeof createApp>;
 
-async function solid(width: number, height: number) {
-  return sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 60 } } }).png().toBuffer();
+// `tag` changes one pixel value so fakes can tell test images apart by content.
+async function solid(width: number, height: number, tag = 0) {
+  return sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 60 + tag } } }).png().toBuffer();
+}
+
+async function tagOf(png: Buffer): Promise<number> {
+  const { data } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  return data[2]! - 60;
 }
 
 beforeAll(async () => {
   images["portrait.png"] = await solid(1024, 1536);
   images["tiny.png"] = await solid(400, 600);
   images["notimage.png"] = Buffer.from("hello");
+  images["blocky.png"] = await solid(1024, 1536, 1);
+  images["letterbox.png"] = await solid(1536, 1536, 2);
+  images["watermark.png"] = await solid(1024, 1536, 3);
   fileServer = createServer((req, res) => {
     const name = (req.url ?? "").split("?")[0]!.slice(1);
     const body = images[name];
@@ -41,7 +52,28 @@ beforeAll(async () => {
   await new Promise<void>((r) => appServer.listen(0, "127.0.0.1", r));
   appBase = `http://127.0.0.1:${(appServer.address() as AddressInfo).port}`;
   const config = loadConfig({ PUBLIC_BASE_URL: appBase });
-  appServer.on("request", createApp(config, new Store()));
+  // Fake worker and reviewer keyed on each test image's tag.
+  const metrics = {
+    async compute(png: Buffer) {
+      const tag = await tagOf(png);
+      return fakeMetrics((w, h) =>
+        tag === 1 ? { blockiness: 2 }
+        : tag === 2 && h === 1536 ? { borders: { top: 0.125, bottom: 0.125, left: 0, right: 0, px: { top: 192, bottom: 192, left: 0, right: 0 } } }
+        : {},
+      ).compute(png);
+    },
+  };
+  const watermarked = fakeReviewer(cleanVision({ watermark: { present: true, confidence: 0.9, where: "bottom right", detail: "iStock" } }));
+  const clean = fakeReviewer();
+  const semantic = {
+    versions: clean.versions,
+    async moderate(png: Buffer) { return clean.moderate(); },
+    async review(png: Buffer, ctx: object) {
+      return (await tagOf(png)) === 3 ? watermarked.review() : clean.review();
+    },
+  };
+  appServer.on("request", createApp(config, new Store(), { gate: { metrics, semantic } }));
+  downApp = createApp(config, new Store(), { gate: { metrics: downMetrics, semantic } });
 
   client = new Client({ name: "test", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${appBase}/mcp`)));
@@ -143,6 +175,40 @@ describe("phase 1 flow", () => {
     expect(pay.status).toBe(303);
     const st2 = await call("order_status", { order_id: co.out.order_id });
     expect(st2.out.status).toBe("paid");
+  });
+
+  it("returns fix_needed for heavy JPEG compression", async () => {
+    const { out } = await call("prepare_print", { image: { download_url: `${fileBase}/blocky.png` } });
+    expect(out.verdict).toBe("fix_needed");
+    expect(out.reasons.map((r: Out) => r.code)).toEqual(["jpeg_artifacts"]);
+  });
+
+  it("rejects a watermarked image with no workaround", async () => {
+    const { out } = await call("prepare_print", { image: { download_url: `${fileBase}/watermark.png` } });
+    expect(out.verdict).toBe("reject");
+    expect(out.regeneration_prompt).toBeNull();
+  });
+
+  it("offers a trimmed alternative for letterboxed images", async () => {
+    const { out } = await call("prepare_print", { image: { download_url: `${fileBase}/letterbox.png` } });
+    expect(out.verdict).toBe("fix_needed");
+    expect(out.reasons[0].code).toBe("letterbox");
+    expect(out.alternative.image).toMatchObject({ width: 1536, height: 1152 });
+    expect(out.alternative.verdict).toBe("pass");
+    const prev = await call("preview_print", { artwork_id: out.alternative.artwork_id, sku: "STUB-FRA-30x40", frame: "white" });
+    expect(prev.isError).toBe(false);
+  });
+
+  it("refuses (does not pass) when the checks can't run", async () => {
+    const s = createServer(downApp);
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    const c = new Client({ name: "t", version: "0" });
+    await c.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(s.address() as AddressInfo).port}/mcp`)));
+    const res = await c.callTool({ name: "prepare_print", arguments: { image: { download_url: `${fileBase}/portrait.png` } } });
+    expect(res.isError).toBe(true);
+    expect((res.structuredContent as Out).retryable).toBe(true);
+    await c.close();
+    s.close();
   });
 
   it("refuses to preview an image that failed the gate", async () => {

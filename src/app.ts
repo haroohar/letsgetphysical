@@ -5,7 +5,7 @@ import { log } from "./log.js";
 import { createPrintServer, type Deps } from "./mcp.js";
 import type { Store } from "./store.js";
 
-export function createApp(config: Config, store: Store, deps: Partial<Deps> = {}) {
+export function createApp(config: Config, store: Store, deps: Pick<Deps, "gate"> & Partial<Deps>) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "1mb" }));

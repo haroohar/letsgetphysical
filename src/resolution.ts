@@ -6,10 +6,11 @@
  *  - upscaling by at most MAX_UPSCALE reaches TARGET_DPI.
  */
 import { SIZES, type PrintSize } from "./catalog.js";
+import { THRESHOLDS } from "./thresholds.js";
 
-export const MIN_SOURCE_PPI = 50;
-export const TARGET_DPI = 150;
-export const MAX_UPSCALE = 4;
+export const MIN_SOURCE_PPI = THRESHOLDS.resolution.minSourcePpi;
+export const TARGET_DPI = THRESHOLDS.resolution.targetDpi;
+export const MAX_UPSCALE = THRESHOLDS.resolution.maxUpscale;
 const CM_PER_INCH = 2.54;
 
 export type Orientation = "portrait" | "landscape";

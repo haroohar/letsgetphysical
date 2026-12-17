@@ -2,16 +2,20 @@
  * MCP tool surface (PRD: MCP tool specification).
  * Five model-facing tools plus `upload_image`, which only the widget calls.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import sharp from "sharp";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { FRAMES, PRODUCT, SIZES, findSize } from "./catalog.js";
 import type { Config } from "./config.js";
-import { IntakeError, downloadImage, inspectImage } from "./intake.js";
+import { IntakeError, downloadImage, inspectImage, type IntakeResult } from "./intake.js";
 import { log, redactUrl } from "./log.js";
 import { renderMockup } from "./mockup.js";
-import { evaluate } from "./quality.js";
+import { GateUnavailableError } from "./metrics.js";
+import { runGate, type GateDeps } from "./quality.js";
+import type { ReviewContext } from "./semantic.js";
 import { assessSizes } from "./resolution.js";
 import { type Artwork, type Store, newId } from "./store.js";
 import { hashToken, newConfirmationToken } from "./tokens.js";
@@ -24,6 +28,7 @@ const widgetHtml = readFileSync(new URL("../widget/print.html", import.meta.url)
 export interface Deps {
   config: Config;
   store: Store;
+  gate: GateDeps;
   /** Overridable for tests. */
   fetchImage?: (url: string) => Promise<Buffer>;
   now?: () => Date;
@@ -89,36 +94,39 @@ export function createPrintServer(deps: Deps): McpServer {
     }),
   );
 
-  async function intakeAndEvaluate(url: string, source: Artwork["source"]): Promise<CallToolResult> {
+  async function intakeAndEvaluate(url: string, source: Artwork["source"], ctx: ReviewContext): Promise<CallToolResult> {
     log("prepare_print.image_received", { source, url: redactUrl(url) });
-    let bytes: Buffer;
     try {
-      bytes = await fetchImage(url);
+      const bytes = await fetchImage(url);
       const info = await inspectImage(bytes);
-      const existing = store.findArtworkByHash(info.contentHash);
-      const artwork: Artwork = existing ?? {
-        id: newId("art"),
-        contentHash: info.contentHash,
-        source,
-        bytes: info.bytes,
+      log("intake.ok", {
         format: info.format,
         width: info.width,
         height: info.height,
-        createdAt: now(),
-        expiresAt: new Date(now().getTime() + ARTWORK_TTL_MS),
-        quality: evaluate(info.width, info.height),
-      };
-      if (!existing) store.putArtwork(artwork);
-      log("quality.verdict", {
-        artwork_id: artwork.id,
-        reused: Boolean(existing),
-        width: artwork.width,
-        height: artwork.height,
-        verdict: artwork.quality.verdict,
-        allowed_sizes: artwork.quality.allowed_sizes,
+        bytes: info.originalBytes,
+        has_alpha: info.hasAlpha,
+        c2pa: info.c2pa,
       });
-      return artworkResult(artwork);
+      const artwork = await gateArtwork(info, source, ctx, null);
+      let alternative: Artwork | undefined;
+      const crop = artwork.quality.suggested_crop;
+      if (crop) {
+        // Offer the same image with the empty bars trimmed, checked by the full gate.
+        const trimmed = await sharp(info.bytes).extract(crop).png().toBuffer();
+        alternative = await gateArtwork(
+          { ...info, bytes: trimmed, width: crop.width, height: crop.height, contentHash: `${info.contentHash}:crop:${crop.left},${crop.top},${crop.width},${crop.height}` },
+          source,
+          ctx,
+          artwork.id,
+        );
+      }
+      return artworkResult(artwork, alternative);
     } catch (err) {
+      if (err instanceof GateUnavailableError) {
+        // Default to refusing: never pass an image whose checks didn't run.
+        log("quality.unavailable", { error: err.message });
+        return fail("We couldn't finish checking the image just now. Please try again in a minute.", { retryable: true });
+      }
       if (err instanceof IntakeError) {
         log("intake.failed", { code: err.code, message: err.message });
         if (err.code === "download_failed" || err.code === "bad_url") {
@@ -143,9 +151,57 @@ export function createPrintServer(deps: Deps): McpServer {
     }
   }
 
-  function artworkResult(a: Artwork): CallToolResult {
+  async function gateArtwork(
+    info: IntakeResult,
+    source: Artwork["source"],
+    ctx: ReviewContext,
+    parentId: string | null,
+  ): Promise<Artwork> {
+    const ctxHash = createHash("sha256").update(JSON.stringify([ctx.sourcePrompt ?? "", ctx.intent ?? ""])).digest("hex").slice(0, 16);
+    const cacheKey = `${info.contentHash}:${ctxHash}`;
+    const existing = store.findArtworkByKey(cacheKey);
+    if (existing) {
+      log("quality.reused", { artwork_id: existing.id, verdict: existing.quality.verdict });
+      return existing;
+    }
+    const started = Date.now();
+    const outcome = await runGate(info.bytes, ctx, deps.gate);
+    const artwork: Artwork = {
+      id: newId("art"),
+      cacheKey,
+      contentHash: info.contentHash,
+      parentId,
+      c2pa: info.c2pa,
+      source,
+      bytes: info.bytes,
+      format: info.format,
+      width: info.width,
+      height: info.height,
+      createdAt: now(),
+      expiresAt: new Date(now().getTime() + ARTWORK_TTL_MS),
+      quality: outcome.quality,
+      checks: { stages: outcome.stages, versions: outcome.versions, at: now() },
+    };
+    store.putArtwork(artwork);
+    log("quality.verdict", {
+      artwork_id: artwork.id,
+      parent_id: parentId,
+      width: artwork.width,
+      height: artwork.height,
+      verdict: artwork.quality.verdict,
+      reasons: artwork.quality.reasons.map((r) => r.code),
+      allowed_sizes: artwork.quality.allowed_sizes,
+      checks_skipped: artwork.quality.checks_skipped,
+      stage_ms: Object.fromEntries(outcome.stages.map((st) => [st.stage, st.ms])),
+      total_ms: Date.now() - started,
+      versions: outcome.versions,
+    });
+    return artwork;
+  }
+
+  function artworkResult(a: Artwork, alternative?: Artwork): CallToolResult {
     const q = a.quality;
-    const structured = {
+    const structured: Record<string, unknown> = {
       artwork_id: a.id,
       verdict: q.verdict,
       reasons: q.reasons,
@@ -154,16 +210,34 @@ export function createPrintServer(deps: Deps): McpServer {
       sizes: q.sizes,
       image: { width: a.width, height: a.height, format: a.format },
       frames: FRAMES,
-      stubbed_checks: q.stubbed_checks,
+      checks_skipped: q.checks_skipped,
       environment: env,
     };
+    const reasons = q.reasons.map((r) => r.detail).join(" ");
     const summary: Record<typeof q.verdict, string> = {
       pass: `The image passed the checks and can be printed at every size: ${q.allowed_sizes.join(", ")}.`,
-      pass_with_limits: `The image can be printed at: ${q.allowed_sizes.join(", ")}. Larger sizes are blocked: ${q.reasons.map((r) => r.detail).join(" ")}`,
-      fix_needed: `The image needs a fix before it can be printed: ${q.reasons.map((r) => r.detail).join(" ")} Suggested regeneration prompt: "${q.regeneration_prompt}"`,
-      reject: `We can't print this image: ${q.reasons.map((r) => r.detail).join(" ")}`,
+      pass_with_limits: `The image can be printed at: ${q.allowed_sizes.join(", ")}. ${reasons}`,
+      fix_needed: `The image needs a fix before it can be printed: ${reasons}${q.regeneration_prompt ? ` Suggested regeneration prompt: "${q.regeneration_prompt}"` : ""}`,
+      reject: `We can't print this image: ${reasons}`,
     };
-    return ok(`${summary[q.verdict]} (artwork_id ${a.id}, ${env} mode)`, structured);
+    let text = summary[q.verdict];
+    if (alternative) {
+      const alt = alternative.quality;
+      structured.alternative = {
+        artwork_id: alternative.id,
+        description: "The same image with the empty bars trimmed off",
+        verdict: alt.verdict,
+        reasons: alt.reasons,
+        allowed_sizes: alt.allowed_sizes,
+        sizes: alt.sizes,
+        image: { width: alternative.width, height: alternative.height, format: alternative.format },
+      };
+      text += alt.allowed_sizes.length
+        ? ` Alternatively we can trim the bars off (artwork_id ${alternative.id}, verdict ${alt.verdict}, sizes ${alt.allowed_sizes.join(", ")}); offer this to the user.`
+        : " Trimming the bars off would leave too little of the image to print.";
+    }
+    if (q.checks_skipped.length) text += ` (Not checked: ${q.checks_skipped.join(", ")}.)`;
+    return ok(`${text} (artwork_id ${a.id}, ${env} mode)`, structured);
   }
 
   server.registerTool(
@@ -176,11 +250,18 @@ export function createPrintServer(deps: Deps): McpServer {
         "(pass, pass_with_limits, fix_needed, reject), the sizes it can be printed at and a widget to preview it.",
         "If the verdict is fix_needed, relay the reasons in plain words and offer to regenerate the image using regeneration_prompt.",
         "If the verdict is reject, explain briefly and do not offer workarounds.",
+        "If an `alternative` is returned (e.g. with empty bars trimmed), offer it; it can be previewed with its own artwork_id.",
         "If needs_image is true, ask the user to tap 'Add image' in the widget.",
+        "Pass source_prompt when you generated the image in this conversation, so the text in it can be checked.",
       ].join(" "),
       inputSchema: {
         image: imageFileParam.optional(),
         intent: z.string().max(500).optional().describe('What the user asked for, e.g. "framed, big"'),
+        source_prompt: z
+          .string()
+          .max(4000)
+          .optional()
+          .describe("The prompt the image was generated from, if it was generated in this conversation"),
       },
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
       _meta: {
@@ -188,7 +269,7 @@ export function createPrintServer(deps: Deps): McpServer {
         "openai/fileParams": ["image"],
       },
     },
-    async ({ image, intent }) => {
+    async ({ image, intent, source_prompt }) => {
       log("tool.prepare_print", { has_image: Boolean(image), has_file_id: Boolean(image?.file_id), intent_len: intent?.length ?? 0 });
       if (!image?.download_url) {
         return ok('No image arrived. Ask the user to tap "Add image" in the widget to upload it.', {
@@ -196,7 +277,10 @@ export function createPrintServer(deps: Deps): McpServer {
           environment: env,
         });
       }
-      return intakeAndEvaluate(image.download_url, "fileparams");
+      return intakeAndEvaluate(image.download_url, "fileparams", {
+        ...(intent ? { intent } : {}),
+        ...(source_prompt ? { sourcePrompt: source_prompt } : {}),
+      });
     },
   );
 
@@ -216,7 +300,7 @@ export function createPrintServer(deps: Deps): McpServer {
         ui: { resourceUri: WIDGET_URI, visibility: ["app"] },
       },
     },
-    async ({ download_url }) => intakeAndEvaluate(download_url, "upload"),
+    async ({ download_url }) => intakeAndEvaluate(download_url, "upload", {}),
   );
 
   server.registerTool(

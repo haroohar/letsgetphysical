@@ -6,11 +6,17 @@
 import { randomBytes } from "node:crypto";
 import type { Frame } from "./catalog.js";
 import type { Mode } from "./config.js";
-import type { QualityResult } from "./quality.js";
+import type { C2paRecord } from "./intake.js";
+import type { QualityResult, StageRecord } from "./quality.js";
 
 export interface Artwork {
   id: string;
+  /** Content hash plus a hash of the review context; a repeat image reuses its verdict. */
+  cacheKey: string;
   contentHash: string;
+  /** Set when this artwork is a server-made variant of another (e.g. bars trimmed). */
+  parentId: string | null;
+  c2pa: C2paRecord | null;
   source: "fileparams" | "upload";
   bytes: Buffer;
   format: string;
@@ -19,6 +25,8 @@ export interface Artwork {
   createdAt: Date;
   expiresAt: Date;
   quality: QualityResult;
+  /** Mirrors the quality_checks table: every stage's raw output and the versions used. */
+  checks: { stages: StageRecord[]; versions: Record<string, string>; at: Date };
 }
 
 export interface Crop {
@@ -70,18 +78,18 @@ export class Store {
   artworks = new Map<string, Artwork>();
   previews = new Map<string, Preview>();
   orders = new Map<string, Order>();
-  private artworkByHash = new Map<string, string>();
+  private artworkByKey = new Map<string, string>();
   private previewByTokenHash = new Map<string, string>();
   private orderByPreview = new Map<string, string>();
 
-  findArtworkByHash(hash: string): Artwork | undefined {
-    const id = this.artworkByHash.get(hash);
+  findArtworkByKey(key: string): Artwork | undefined {
+    const id = this.artworkByKey.get(key);
     return id ? this.artworks.get(id) : undefined;
   }
 
   putArtwork(a: Artwork): void {
     this.artworks.set(a.id, a);
-    this.artworkByHash.set(a.contentHash, a.id);
+    this.artworkByKey.set(a.cacheKey, a.id);
   }
 
   putPreview(p: Preview): void {
