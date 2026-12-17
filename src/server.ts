@@ -1,22 +1,26 @@
 /**
- * The MCP server: one tool, `request_print`. It collects everything a Prodigi order needs,
- * downloads the image and saves both to Google Drive. Nothing is charged or ordered yet;
- * the saved order is submitted to Prodigi by hand (or by a later version of this server).
+ * The MCP server.
+ * - `get_price`: Prodigi's live price for a print, read-only.
+ * - `request_print`: collects everything a Prodigi order needs, downloads the image and
+ *   saves both, with the quoted price, to Google Drive. Nothing is charged or ordered yet;
+ *   the saved order is submitted to Prodigi by hand (or by a later version of this server).
  */
 import { randomBytes } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { SIZES } from "./catalog.js";
+import { CURRENCY, customerPrice, SIZES } from "./catalog.js";
 import { downloadImage, DownloadError, sniffImage } from "./download.js";
 import { DriveError, type Drive } from "./drive.js";
 import { log, redactUrl } from "./log.js";
-import { printOptionsShape, toProdigiOrder } from "./order.js";
+import { countryCode, itemOptionsShape, printOptionsShape, toProdigiOrder, type ItemOptions } from "./order.js";
+import { ProdigiError, type Prodigi } from "./prodigi.js";
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export interface ServerDeps {
   drive: Drive;
+  prodigi: Prodigi;
   /** Overridable for tests. */
   fetchImage?: (url: string) => Promise<Buffer>;
   now?: () => Date;
@@ -26,12 +30,63 @@ function reply(text: string, structured: Record<string, unknown>, isError = fals
   return { ...(isError ? { isError } : {}), content: [{ type: "text", text }], structuredContent: structured };
 }
 
+export interface Price {
+  total: number;
+  currency: string;
+  breakdown: { print: number; shipping: number; tax: number };
+  notes: string[];
+}
+
+const fmt = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
+
 const fail = (code: string, text: string, extra: Record<string, unknown> = {}) => reply(text, { ok: false, error_code: code, ...extra }, true);
 
 export function createServer(deps: ServerDeps): McpServer {
   const now = deps.now ?? (() => new Date());
   const fetchImage = deps.fetchImage ?? ((url: string) => downloadImage(url, { maxBytes: MAX_IMAGE_BYTES }));
-  const server = new McpServer({ name: "print-from-chat", version: "0.3.0" });
+  const server = new McpServer({ name: "print-from-chat", version: "0.4.0" });
+
+  async function price(o: ItemOptions, country: string): Promise<Price> {
+    const q = await deps.prodigi.quote({
+      sku: SIZES[o.size].sku,
+      copies: o.copies,
+      color: o.frame_color,
+      shippingMethod: o.shipping,
+      countryCode: country,
+      currency: CURRENCY,
+    });
+    return {
+      total: customerPrice(q.total.amount),
+      currency: q.total.currency,
+      breakdown: { print: q.items.amount, shipping: q.shipping.amount, tax: q.tax.amount },
+      notes: q.issues.map((i) => (i.includes("UsSalesTax") ? "US sales tax may be added" : i)),
+    };
+  }
+
+  server.registerTool(
+    "get_price",
+    {
+      title: "Price a framed print",
+      description:
+        "Returns the total price, including shipping, of a framed print delivered to a country. Call it once the user has chosen a size and frame colour and you know the delivery country, and show the total before asking them to confirm the order.",
+      inputSchema: { ...itemOptionsShape, country_code: countryCode },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: { "openai/toolInvocation/invoking": "Checking the price…", "openai/toolInvocation/invoked": "Price ready" },
+    },
+    async ({ country_code, ...options }) => {
+      try {
+        const p = await price(options, country_code);
+        const notes = p.notes.length ? ` ${p.notes.join(". ")}.` : "";
+        return reply(
+          `${options.copies} × ${SIZES[options.size].label}, ${options.frame_color} frame, ${options.shipping} shipping to ${country_code}: ${fmt(p.total, p.currency)} in total (print ${fmt(p.breakdown.print, p.currency)}, shipping ${fmt(p.breakdown.shipping, p.currency)}, tax ${fmt(p.breakdown.tax, p.currency)}).${notes}`,
+          { ok: true, ...p, order: { ...options, country_code } },
+        );
+      } catch (err) {
+        log("price.failed", { error: String(err) });
+        return fail("price_unavailable", "We couldn't get a price just now. Please try again in a minute.");
+      }
+    },
+  );
 
   server.registerTool(
     "request_print",
@@ -41,9 +96,9 @@ export function createServer(deps: ServerDeps): McpServer {
         "Sends an image to be printed as a framed fine-art print and delivered.",
         "Before calling, get from the user: the size, the frame colour, and the recipient's name, email and full delivery address. Never invent these; ask.",
         "Fit, copies and shipping have defaults (crop, 1, standard); mention them and let the user change them.",
-        "Summarise the order and get the user's confirmation before calling.",
+        "Call get_price first, then summarise the order with its total and get the user's confirmation before calling.",
         "In ChatGPT, pass the image as the `image` file parameter. In other apps, pass a public https link as `image_url`.",
-        "No payment is taken now: the print team confirms the price by email. Give the user the request_id.",
+        "No payment is taken at this step. Give the user the request_id.",
       ].join(" "),
       inputSchema: {
         image: z
@@ -90,10 +145,19 @@ export function createServer(deps: ServerDeps): McpServer {
         return fail("unsupported_format", "The image must be a PNG or JPEG file.");
       }
 
+      let quoted: Price | null = null;
+      try {
+        quoted = await price(options, options.recipient.address.country_code);
+      } catch (err) {
+        // The request is still worth keeping; the price can be checked by hand.
+        log("request.price_failed", { request_id: requestId, error: err instanceof ProdigiError ? err.message : String(err) });
+      }
+
       const receivedAt = now().toISOString();
       const order = {
         request_id: requestId,
         received_at: receivedAt,
+        quoted_price: quoted,
         note: options.note ?? null,
         image: { file: `image.${format.ext}`, mime_type: format.mime, bytes: bytes.length, source: image ? "chat_file" : "link" },
         prodigi_order: toProdigiOrder(requestId, options, null),
@@ -112,11 +176,13 @@ export function createServer(deps: ServerDeps): McpServer {
       const size = SIZES[options.size].label;
       return reply(
         `Print request ${requestId} received: ${options.copies} × ${size}, ${options.frame_color} frame, ${options.shipping} shipping to ${options.recipient.address.city}, ${options.recipient.address.country_code}. ` +
-          `Nothing has been charged. The print team will email ${options.recipient.email} to confirm the price and payment.`,
+          (quoted ? `Total ${fmt(quoted.total, quoted.currency)}. ` : "") +
+          "Nothing has been charged yet.",
         {
           ok: true,
           request_id: requestId,
           status: "received",
+          price: quoted,
           order: {
             size: options.size,
             frame_color: options.frame_color,

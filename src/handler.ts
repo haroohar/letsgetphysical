@@ -10,11 +10,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { appsScriptDrive, unconfiguredDrive, type Drive } from "./drive.js";
 import { log } from "./log.js";
+import { PRODIGI_SANDBOX_URL, prodigiClient, unconfiguredProdigi, type Prodigi } from "./prodigi.js";
 import { createServer } from "./server.js";
 
 export interface Env {
   accessToken: string;
   drive: Drive;
+  prodigi: Prodigi;
 }
 
 export function envFromProcess(env = process.env): Env {
@@ -22,6 +24,8 @@ export function envFromProcess(env = process.env): Env {
   return {
     accessToken: env.ACCESS_TOKEN,
     drive: env.DRIVE_BRIDGE_URL && env.DRIVE_BRIDGE_SECRET ? appsScriptDrive(env.DRIVE_BRIDGE_URL, env.DRIVE_BRIDGE_SECRET) : unconfiguredDrive,
+    // Sandbox unless PRODIGI_API_URL points at https://api.prodigi.com/v4.0.
+    prodigi: env.PRODIGI_API_KEY ? prodigiClient(env.PRODIGI_API_KEY.trim(), env.PRODIGI_API_URL ?? PRODIGI_SANDBOX_URL) : unconfiguredProdigi,
   };
 }
 
@@ -53,7 +57,7 @@ export async function handleMcp(req: IncomingMessage & { body?: unknown }, res: 
   if (!token || !tokenMatches(token, env.accessToken)) return sendJson(res, 404, { error: "not found" });
   if (req.method !== "POST") return sendJson(res, 405, { jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
 
-  const server = createServer({ drive: env.drive });
+  const server = createServer({ drive: env.drive, prodigi: env.prodigi });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();

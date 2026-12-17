@@ -2,7 +2,11 @@
 
 An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image to be printed as a framed fine-art print. It collects everything a [Prodigi](https://www.prodigi.com/print-api/docs/v4/) order needs and saves the image and the order to a Google Drive folder. Orders are placed by hand for now. No payment is taken and nothing is sent to Prodigi yet.
 
-## The tool: `request_print`
+## The tools
+
+`get_price` (read-only) returns Prodigi's live price for a size, frame colour, number of copies, shipping speed and delivery country: print, shipping, tax and the total. The customer pays Prodigi's price with no margin for now (`customerPrice` in `src/catalog.ts`), in USD.
+
+### `request_print`
 
 | Input | Required | Becomes in the Prodigi order |
 | --- | --- | --- |
@@ -15,11 +19,11 @@ An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image t
 | `recipient`: name, email, optional phone, address (line1, optional line2, city, optional state, postal code, country code) | yes | `recipient` |
 | `note` | no | kept alongside the order |
 
-The tool description tells the model to ask for every required field and confirm the order with the user before calling.
+The tool description tells the model to ask for every required field, show the total from `get_price`, and confirm the order with the user before calling. The quoted price is saved with the request.
 
 Each request becomes a subfolder of **Print requests** in Google Drive, named `<timestamp> <request_id>`. It holds:
 - `image.png` or `image.jpg`: the original image
-- `order.json`: the request, plus `prodigi_order`, a ready-to-send body for `POST /v4.0/orders`. The asset `url` is null until a public print-file link exists.
+- `order.json`: the request and its `quoted_price`, plus `prodigi_order`, a ready-to-send body for `POST /v4.0/orders`. The asset `url` is null until a public print-file link exists.
 
 ## How it runs
 
@@ -30,7 +34,7 @@ Each request becomes a subfolder of **Print requests** in Google Drive, named `<
 | Drive | `drive-bridge/Code.gs`: a Google Apps Script web app that runs as the folder owner. The server sends it each request together with a shared secret |
 | Access | The MCP URL is `/mcp/<ACCESS_TOKEN>`. Anyone with the URL can send requests; change the token to cut access |
 
-Environment variables: `ACCESS_TOKEN`, `DRIVE_BRIDGE_URL`, `DRIVE_BRIDGE_SECRET` (see `.env.example`).
+Environment variables: `ACCESS_TOKEN`, `DRIVE_BRIDGE_URL`, `DRIVE_BRIDGE_SECRET`, `PRODIGI_API_KEY`, and optionally `PRODIGI_API_URL` (defaults to the sandbox). See `.env.example`.
 
 ```bash
 npm install

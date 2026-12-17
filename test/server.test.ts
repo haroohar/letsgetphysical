@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { connect, PNG, RECIPIENT, recordingDrive } from "./helpers.js";
+import { connect, fakeProdigi, PNG, RECIPIENT, recordingDrive } from "./helpers.js";
 
 type Out = Record<string, any>;
 
-async function request(args: Record<string, unknown>, opts: { bytes?: Buffer; fail?: boolean } = {}) {
+async function request(args: Record<string, unknown>, opts: { bytes?: Buffer; fail?: boolean; priceFails?: boolean } = {}) {
   const { drive, saved } = recordingDrive(opts.fail);
-  const client = await connect({ drive, ...(opts.bytes ? { bytes: opts.bytes } : {}) });
+  const client = await connect({ drive, prodigi: fakeProdigi(opts.priceFails).prodigi, ...(opts.bytes ? { bytes: opts.bytes } : {}) });
   const res = await client.callTool({ name: "request_print", arguments: args });
   await client.close();
   return { res, out: res.structuredContent as Out, saved };
@@ -14,11 +14,11 @@ async function request(args: Record<string, unknown>, opts: { bytes?: Buffer; fa
 const base = { image: { download_url: "https://files.example/img?sig=1" }, size: "50x70cm", frame_color: "black", recipient: RECIPIENT };
 
 describe("request_print", () => {
-  it("is the only tool, takes the ChatGPT file and requires size, frame and recipient", async () => {
+  it("takes the ChatGPT file and requires size, frame and recipient", async () => {
     const client = await connect(recordingDrive());
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["request_print"]);
-    const tool = tools[0]!;
+    expect(tools.map((t) => t.name)).toEqual(["get_price", "request_print"]);
+    const tool = tools[1]!;
     expect(tool._meta?.["openai/fileParams"]).toEqual(["image"]);
     expect(tool.inputSchema.required).toEqual(expect.arrayContaining(["size", "frame_color", "recipient"]));
     expect((tool.inputSchema.properties as Out).size.enum).toEqual(["30x40cm", "40x50cm", "50x70cm"]);
@@ -45,6 +45,8 @@ describe("request_print", () => {
 
     const order = JSON.parse(req!.files[1]!.bytes.toString());
     expect(order.note).toBe("Gift, please");
+    expect(order.quoted_price).toEqual({ total: 75, currency: "USD", breakdown: { print: 60, shipping: 15, tax: 0 }, notes: [] });
+    expect(out.price.total).toBe(75);
     expect(order.prodigi_order).toEqual({
       merchantReference: out.request_id,
       idempotencyKey: out.request_id,
@@ -93,9 +95,38 @@ describe("request_print", () => {
     expect(saved).toHaveLength(0);
   });
 
+  it("still saves the request when the price can't be fetched", async () => {
+    const { out, saved } = await request(base, { priceFails: true });
+    expect(out.ok).toBe(true);
+    expect(out.price).toBeNull();
+    expect(JSON.parse(saved[0]!.files[1]!.bytes.toString()).quoted_price).toBeNull();
+  });
+
   it("reports a Drive failure instead of claiming success", async () => {
     const { res, out } = await request(base, { fail: true });
     expect(res.isError).toBe(true);
     expect(out.error_code).toBe("save_failed");
+  });
+});
+
+describe("get_price", () => {
+  it("is read-only and quotes the chosen SKU, frame, copies, shipping and country", async () => {
+    const { prodigi, calls } = fakeProdigi();
+    const client = await connect({ drive: recordingDrive().drive, prodigi });
+    const tool = (await client.listTools()).tools.find((t) => t.name === "get_price")!;
+    expect(tool.annotations?.readOnlyHint).toBe(true);
+    const res = await client.callTool({ name: "get_price", arguments: { size: "40x50cm", frame_color: "white", copies: 2, country_code: "gb" } });
+    expect(calls).toEqual([{ sku: "GLOBAL-CFP-16X20", copies: 2, color: "white", shippingMethod: "standard", countryCode: "GB", currency: "USD" }]);
+    expect((res.structuredContent as Out).total).toBe(135);
+    expect((res.content as { text: string }[])[0]!.text).toContain("$135.00 in total");
+    await client.close();
+  });
+
+  it("says so when the price is unavailable", async () => {
+    const client = await connect({ drive: recordingDrive().drive, prodigi: fakeProdigi(true).prodigi });
+    const res = await client.callTool({ name: "get_price", arguments: { size: "30x40cm", frame_color: "black", country_code: "US" } });
+    expect(res.isError).toBe(true);
+    expect((res.structuredContent as Out).error_code).toBe("price_unavailable");
+    await client.close();
   });
 });

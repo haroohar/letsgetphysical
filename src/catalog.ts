@@ -34,3 +34,11 @@ export const SHIPPING = {
 export type Shipping = keyof typeof SHIPPING;
 
 export const MAX_COPIES = 5;
+
+/** Prices are quoted in this currency. */
+export const CURRENCY = "USD";
+
+/** Customer price = Prodigi's quote (print + shipping + tax). No margin for now. */
+export function customerPrice(prodigiTotal: number): number {
+  return Math.round(prodigiTotal * 100) / 100;
+}
