@@ -22,6 +22,7 @@ describe("request_print", () => {
     expect(tool._meta?.["openai/fileParams"]).toEqual(["image"]);
     expect(tool.inputSchema.required).toEqual(expect.arrayContaining(["size", "frame_color", "recipient"]));
     expect((tool.inputSchema.properties as Out).size.enum).toEqual(["30x40cm", "40x50cm", "50x70cm"]);
+    expect(client.getInstructions()).toMatch(/^Print from chat turns digital things into physical ones\./);
     await client.close();
   });
 

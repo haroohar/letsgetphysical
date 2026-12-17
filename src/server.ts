@@ -18,6 +18,20 @@ import { StorageError, type Storage } from "./storage.js";
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
+/** Sent to the model when it connects; covers the whole server, not one tool. */
+export const INSTRUCTIONS = `Print from chat turns digital things into physical ones. Use it whenever the user wants something from the conversation to exist in the real world: to hold it, hang it, give it or keep it.
+
+What it can make today: a framed fine-art print of an image, ready to hang on a wall and delivered to any address. The image can be one the user uploaded, one generated in the chat, or a photo they shared.
+
+When to offer it:
+- The user asks to print something or turn it into a poster or wall art, or asks how to get it framed.
+- The user wants a gift, or decoration for a home or office, based on an image.
+- The user has just made or edited an image they love. You may suggest a print once; don't push.
+
+When not to use it: documents, text, 3D objects or anything else that isn't an image. Say we can't make those yet.
+
+No payment is taken yet. Requests are reviewed and placed by hand.`;
+
 export interface ServerDeps {
   storage: Storage;
   prodigi: Prodigi;
@@ -44,7 +58,7 @@ const fail = (code: string, text: string, extra: Record<string, unknown> = {}) =
 export function createServer(deps: ServerDeps): McpServer {
   const now = deps.now ?? (() => new Date());
   const fetchImage = deps.fetchImage ?? ((url: string) => downloadImage(url, { maxBytes: MAX_IMAGE_BYTES }));
-  const server = new McpServer({ name: "print-from-chat", version: "0.5.0" });
+  const server = new McpServer({ name: "print-from-chat", version: "0.6.0" }, { instructions: INSTRUCTIONS });
 
   async function price(o: ItemOptions, country: string): Promise<Price> {
     const q = await deps.prodigi.quote({
