@@ -12,7 +12,8 @@
     "worker": "cd worker && uvicorn app:app --host 127.0.0.1 --port 8788",
     "calibrate:generate": "python3 calibration/generate.py",
     "calibrate": "tsx calibration/run.ts",
-    "docs:reasons": "tsx scripts/reasons-doc.ts"
+    "docs:reasons": "tsx scripts/reasons-doc.ts",
+    "dev:inbox": "tsx watch src/inbox/dev.ts"
   },
   "repository": {
     "type": "git",

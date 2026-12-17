@@ -4,6 +4,25 @@ A ChatGPT plugin (a remote MCP server with an inline widget) that turns an image
 
 **Test environment only.** The server starts in test mode and refuses to start if a live key is configured. No real orders are placed and no money moves.
 
+## Live now: print inbox
+
+The deployed server is deliberately minimal. It has one tool, `send_image_for_print`, which takes an image (a ChatGPT file, or an https link from any other MCP client) plus an optional note, and saves it to the "Print requests" folder in Google Drive. It runs no quality checks, takes no payment and places no orders.
+
+| Part | Where |
+| --- | --- |
+| Tool | `src/inbox/server.ts` |
+| HTTP handler (stateless, JSON responses) | `src/inbox/handler.ts`, `api/mcp.js` on Vercel |
+| Drive | `drive-bridge/Code.gs`: a Google Apps Script web app that runs as the folder owner. The server posts each image to it with a shared secret |
+| Access | The connector URL ends in a secret: `/mcp/<INBOX_ACCESS_TOKEN>`. Anyone with the URL can send images; change the token to cut access |
+
+Environment variables (Vercel): `INBOX_ACCESS_TOKEN`, `DRIVE_BRIDGE_URL`, `DRIVE_BRIDGE_SECRET`. To run locally:
+
+```bash
+INBOX_ACCESS_TOKEN=dev DRIVE_BRIDGE_URL=... DRIVE_BRIDGE_SECRET=... npm run dev:inbox
+```
+
+The quality gate below is built but not connected to the deployed server yet.
+
 ## Status: phase 2 (quality gate)
 
 | Stage | What runs |
