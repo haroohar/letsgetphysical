@@ -1,34 +1,36 @@
 /**
- * v1 catalog (PRD: v1 catalog, pricing and markets).
- * One product, three sizes, two frame colours. Exact Prodigi SKUs and prices come
- * from the Prodigi product API and sandbox quotes in phase 3; these are placeholders.
+ * What we sell, and how each choice maps to Prodigi's order API.
+ * https://www.prodigi.com/print-api/docs/v4/
+ *
+ * One product: a classic framed fine-art print (Prodigi "GLOBAL-CFP" range, no mount,
+ * Perspex glaze). GLOBAL-CFP-12X16 is confirmed on Prodigi's site. The 16X20 and 20X28
+ * SKUs follow the same naming pattern; confirm them with GET /v4.0/products/{sku} before
+ * the first real order.
  */
-export type Frame = "black" | "white";
-export const FRAMES: readonly Frame[] = ["black", "white"];
-
-export interface PrintSize {
-  /** Placeholder SKU until Prodigi SKUs are pulled from the product API. */
-  sku: string;
-  label: string;
-  /** Short side and long side in centimetres; orientation is picked from the image. */
-  shortCm: number;
-  longCm: number;
-  /** Stub all-in price in cents (USD), replaced by real quotes in phase 3. */
-  stubPriceCents: number;
-}
-
-export const PRODUCT = {
-  id: "framed-fine-art",
-  name: "Framed fine-art (giclée) print",
-  currency: "USD",
+export const SIZES = {
+  "30x40cm": { sku: "GLOBAL-CFP-12X16", label: "30 × 40 cm (12 × 16 in)" },
+  "40x50cm": { sku: "GLOBAL-CFP-16X20", label: "40 × 50 cm (16 × 20 in)" },
+  "50x70cm": { sku: "GLOBAL-CFP-20X28", label: "50 × 70 cm (20 × 28 in)" },
 } as const;
+export type Size = keyof typeof SIZES;
 
-export const SIZES: readonly PrintSize[] = [
-  { sku: "STUB-FRA-30x40", label: "30 × 40 cm", shortCm: 30, longCm: 40, stubPriceCents: 8900 },
-  { sku: "STUB-FRA-40x50", label: "40 × 50 cm", shortCm: 40, longCm: 50, stubPriceCents: 11900 },
-  { sku: "STUB-FRA-50x70", label: "50 × 70 cm", shortCm: 50, longCm: 70, stubPriceCents: 15900 },
-];
+/** Prodigi item attribute `color`. */
+export const FRAME_COLORS = ["black", "white"] as const;
+export type FrameColor = (typeof FRAME_COLORS)[number];
 
-export function findSize(sku: string): PrintSize | undefined {
-  return SIZES.find((s) => s.sku === sku);
-}
+/** Prodigi item `sizing`: how the image is placed in the print area. */
+export const FITS = {
+  crop: { sizing: "fillPrintArea", label: "Fill the frame; edges are cropped if the shape differs" },
+  whole_image: { sizing: "fitPrintArea", label: "Show the whole image; white borders if the shape differs" },
+} as const;
+export type Fit = keyof typeof FITS;
+
+/** Prodigi order `shippingMethod`. */
+export const SHIPPING = {
+  budget: "Budget",
+  standard: "Standard",
+  express: "Express",
+} as const;
+export type Shipping = keyof typeof SHIPPING;
+
+export const MAX_COPIES = 5;

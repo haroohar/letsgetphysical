@@ -4,8 +4,4 @@ dist/
 .env.*
 !.env.example
 *.log
-calibration/generated/
-calibration/report.json
-__pycache__/
-.venv/
 .vercel

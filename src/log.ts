@@ -1,4 +1,4 @@
-/** Structured JSON logs with personal data and signed URL parameters redacted. */
+/** Structured JSON logs. Never log personal data (names, emails, addresses) or signed URLs. */
 export function log(event: string, fields: Record<string, unknown> = {}): void {
   if (process.env.NODE_ENV === "test" && !process.env.LOG_IN_TESTS) return;
   console.log(JSON.stringify({ ts: new Date().toISOString(), event, ...fields }));

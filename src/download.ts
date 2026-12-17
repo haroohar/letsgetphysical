@@ -1,73 +1,51 @@
-/**
- * Downloads an image from a client-provided URL (ChatGPT's temporary file URL, or any
- * https link). Kept free of image libraries so the lightweight print inbox can use it.
- */
-import type { Config } from "./config.js";
+/** Downloads the image from the link the chat app provides (ChatGPT's temporary file URL, or any https link). */
 import { log, redactUrl } from "./log.js";
-import type { ReasonCode } from "./reasons.js";
 
-export type DownloadConfig = Pick<Config, "mode" | "allowedImageHosts" | "maxImageBytes">;
+export class DownloadError extends Error {}
 
-export class IntakeError extends Error {
-  constructor(
-    readonly code: Extract<ReasonCode, "download_failed" | "bad_url" | "too_large" | "unsupported_format" | "undecodable" | "animated">,
-    message: string,
-  ) {
-    super(message);
-  }
+export interface DownloadOptions {
+  maxBytes: number;
+  timeoutMs?: number;
 }
 
-const DOWNLOAD_TIMEOUT_MS = 20_000;
-
-export async function downloadImage(url: string, config: DownloadConfig): Promise<Buffer> {
+export async function downloadImage(url: string, opts: DownloadOptions): Promise<Buffer> {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    throw new IntakeError("bad_url", "The image link is not a valid URL.");
+    throw new DownloadError("The image link is not a valid URL.");
   }
-  const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-  const httpAllowed = config.mode === "test" && isLocal;
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && httpAllowed)) {
-    throw new IntakeError("bad_url", "The image link must use https.");
-  }
-  if (config.allowedImageHosts.length && !config.allowedImageHosts.includes(parsed.hostname.toLowerCase())) {
-    throw new IntakeError("bad_url", `Images can't be downloaded from ${parsed.hostname}.`);
-  }
+  if (parsed.protocol !== "https:") throw new DownloadError("The image link must use https.");
 
   const started = Date.now();
   let res: Response;
   try {
-    res = await fetch(parsed, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS), redirect: "follow" });
+    res = await fetch(parsed, { signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000), redirect: "follow" });
   } catch (err) {
-    log("intake.download_error", { url: redactUrl(url), error: String(err) });
-    throw new IntakeError("download_failed", "We couldn't download the image from ChatGPT.");
+    log("download.error", { url: redactUrl(url), error: String(err) });
+    throw new DownloadError("We couldn't download the image.");
   }
-  log("intake.download_response", {
-    url: redactUrl(url),
-    status: res.status,
-    contentType: res.headers.get("content-type"),
-    contentLength: res.headers.get("content-length"),
-    ms: Date.now() - started,
-  });
-  if (!res.ok || !res.body) {
-    throw new IntakeError("download_failed", `We couldn't download the image (HTTP ${res.status}).`);
-  }
-  const declared = Number(res.headers.get("content-length") ?? 0);
-  if (declared > config.maxImageBytes) throw tooLarge(config);
+  log("download.response", { url: redactUrl(url), status: res.status, ms: Date.now() - started });
+  if (!res.ok || !res.body) throw new DownloadError(`We couldn't download the image (HTTP ${res.status}).`);
 
+  const tooLarge = () => new DownloadError(`The image is larger than ${Math.round(opts.maxBytes / 1024 / 1024)} MB.`);
+  if (Number(res.headers.get("content-length") ?? 0) > opts.maxBytes) throw tooLarge();
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     total += chunk.byteLength;
-    if (total > config.maxImageBytes) throw tooLarge(config);
+    if (total > opts.maxBytes) throw tooLarge();
     chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
 }
 
-function tooLarge(config: DownloadConfig): IntakeError {
-  const mb = Math.round(config.maxImageBytes / 1024 / 1024);
-  return new IntakeError("too_large", `The image is larger than the ${mb} MB limit.`);
-}
+const FORMATS = [
+  { mime: "image/png", ext: "png", test: (b: Buffer) => b.length > 8 && b.readUInt32BE(0) === 0x89504e47 },
+  { mime: "image/jpeg", ext: "jpg", test: (b: Buffer) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+] as const;
 
+/** Prodigi accepts JPEG and PNG print files. */
+export function sniffImage(bytes: Buffer) {
+  return FORMATS.find((f) => f.test(bytes)) ?? null;
+}
