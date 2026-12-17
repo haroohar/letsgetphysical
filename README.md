@@ -50,5 +50,5 @@ ACCESS_TOKEN=dev DRIVE_BRIDGE_URL=... DRIVE_BRIDGE_SECRET=... npm run dev
 
 ## Before the first real order
 
-- The `40x50cm` and `50x70cm` SKUs (`GLOBAL-CFP-16X20`, `GLOBAL-CFP-20X28`) follow Prodigi's naming but aren't confirmed yet. Check them with `GET /v4.0/products/{sku}`. `GLOBAL-CFP-12X16` is confirmed.
+- US quotes carry Prodigi's sales-tax warning (tax shows as $0.00, but US sales tax may be added). Check how tax is billed before charging customers.
 - Prodigi needs a public link to the print file. Drive files are private, so the image must be published somewhere first.

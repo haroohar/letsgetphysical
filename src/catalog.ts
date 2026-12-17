@@ -3,9 +3,8 @@
  * https://www.prodigi.com/print-api/docs/v4/
  *
  * One product: a classic framed fine-art print (Prodigi "GLOBAL-CFP" range, no mount,
- * Perspex glaze). GLOBAL-CFP-12X16 is confirmed on Prodigi's site. The 16X20 and 20X28
- * SKUs follow the same naming pattern; confirm them with GET /v4.0/products/{sku} before
- * the first real order.
+ * Perspex glaze). All three SKUs, in black and white, returned Prodigi sandbox quotes on
+ * 2026-12-17.
  */
 export const SIZES = {
   "30x40cm": { sku: "GLOBAL-CFP-12X16", label: "30 × 40 cm (12 × 16 in)" },
