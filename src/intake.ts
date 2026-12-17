@@ -10,16 +10,11 @@ import { createHash } from "node:crypto";
 import sharp, { type Metadata } from "sharp";
 import type { Config } from "./config.js";
 import { log, redactUrl } from "./log.js";
+import type { ReasonCode } from "./reasons.js";
 
 export class IntakeError extends Error {
   constructor(
-    readonly code:
-      | "download_failed"
-      | "bad_url"
-      | "too_large"
-      | "unsupported_format"
-      | "undecodable"
-      | "animated",
+    readonly code: Extract<ReasonCode, "download_failed" | "bad_url" | "too_large" | "unsupported_format" | "undecodable" | "animated">,
     message: string,
   ) {
     super(message);

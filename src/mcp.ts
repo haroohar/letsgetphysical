@@ -15,6 +15,7 @@ import { log, redactUrl } from "./log.js";
 import { renderMockup } from "./mockup.js";
 import { GateUnavailableError } from "./metrics.js";
 import { runGate, type GateDeps } from "./quality.js";
+import { REASONS } from "./reasons.js";
 import type { ReviewContext } from "./semantic.js";
 import { assessSizes } from "./resolution.js";
 import { type Artwork, type Store, newId } from "./store.js";
@@ -125,7 +126,7 @@ export function createPrintServer(deps: Deps): McpServer {
       if (err instanceof GateUnavailableError) {
         // Default to refusing: never pass an image whose checks didn't run.
         log("quality.unavailable", { error: err.message });
-        return fail("We couldn't finish checking the image just now. Please try again in a minute.", { retryable: true });
+        return fail(REASONS.checks_unavailable.message, { retryable: true, error_code: "checks_unavailable" });
       }
       if (err instanceof IntakeError) {
         log("intake.failed", { code: err.code, message: err.message });
@@ -139,10 +140,7 @@ export function createPrintServer(deps: Deps): McpServer {
           artwork_id: null,
           verdict: "fix_needed",
           reasons: [{ code: err.code, detail: err.message }],
-          regeneration_prompt:
-            err.code === "animated" || err.code === "unsupported_format"
-              ? "Regenerate this as a single still PNG image."
-              : null,
+          regeneration_prompt: REASONS[err.code].fix,
           allowed_sizes: [],
           environment: env,
         });
@@ -358,7 +356,9 @@ export function createPrintServer(deps: Deps): McpServer {
       const c = crop ?? { x: 0.5, y: 0.5, scale: 1 };
       const assessment = assessSizes(artwork.width, artwork.height, c.scale).find((a) => a.sku === sku);
       if (!assessment?.allowed) {
-        return fail(`${size.label} isn't available for this image${crop && crop.scale > 1 ? " at this zoom" : ""}: ${assessment?.reason}`);
+        return fail(`${size.label} isn't available for this image${crop && crop.scale > 1 ? " at this zoom" : ""}: ${assessment?.reason}`, {
+          error_code: crop && crop.scale > 1 ? "zoom_too_far" : "size_limited",
+        });
       }
 
       const mockup = await renderMockup(artwork.bytes, artwork.width, artwork.height, size, frame as "black" | "white", c);

@@ -14,7 +14,7 @@ A ChatGPT plugin (a remote MCP server with an inline widget) that turns an image
 | Verdict (`src/quality.ts`) | Pure `decide()`: policy → `reject`, quality → `fix_needed` with a regeneration prompt, size or crop limits → `pass_with_limits`. Cheap stages run first, and a technical failure stops the gate before the paid review |
 | 4. Upscale and re-check | Phase 3 |
 
-All thresholds live in `src/thresholds.ts`. Every verdict stores each stage's raw output and the versions used (thresholds, metrics, models), so decisions can be re-run.
+Every reason an image can be refused, size-limited or warned about is listed in `src/reasons.ts`, which the gate reads its messages from. A readable version is in [docs/rejection-reasons.md](docs/rejection-reasons.md); regenerate it with `npm run docs:reasons` (a test fails if it's stale). All thresholds live in `src/thresholds.ts`. Every verdict stores each stage's raw output and the versions used (thresholds, metrics, models), so decisions can be re-run.
 
 Refusing is the default. If the worker or OpenAI can't be reached, `prepare_print` returns an error and asks the user to retry. It never passes an unchecked image. Without `OPENAI_API_KEY`, test mode skips the semantic checks and lists them under `checks_skipped` in every result. Live mode won't start without the key.
 

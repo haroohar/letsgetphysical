@@ -14,12 +14,13 @@ import { findSize, SIZES } from "./catalog.js";
 import type { ImageMetrics, MetricsClient } from "./metrics.js";
 import { assessSizes, orientationOf, printInches, type SizeAssessment } from "./resolution.js";
 import type { ModerationResult, ReviewContext, SemanticReviewer, VisionResult } from "./semantic.js";
+import { REASONS, type ReasonCode } from "./reasons.js";
 import { THRESHOLDS } from "./thresholds.js";
 
 export type Verdict = "pass" | "pass_with_limits" | "fix_needed" | "reject";
 
 export interface Reason {
-  code: string;
+  code: ReasonCode;
   where?: string;
   detail: string;
 }
@@ -68,8 +69,8 @@ export function technicalReasons(f: Findings, t = THRESHOLDS): { reasons: Classi
     out.push({
       kind: "fix",
       code: "transparency",
-      detail: "The image has a transparent background, which would print as blank paper.",
-      prompt: "Regenerate this image with a solid, opaque background filling the whole canvas.",
+      detail: REASONS.transparency.message,
+      prompt: REASONS.transparency.fix,
     });
   }
 
@@ -78,8 +79,8 @@ export function technicalReasons(f: Findings, t = THRESHOLDS): { reasons: Classi
     out.push({
       kind: "fix",
       code: "near_blank",
-      detail: "The image is almost blank, so there's nothing to print.",
-      prompt: "Regenerate the image with a full, detailed scene.",
+      detail: REASONS.near_blank.message,
+      prompt: REASONS.near_blank.fix,
     });
   } else {
     const blur = m.blur.sharpest_quartile;
@@ -89,22 +90,22 @@ export function technicalReasons(f: Findings, t = THRESHOLDS): { reasons: Classi
         kind: "fix",
         code: "blurry",
         detail: "The image has no sharp detail anywhere, so it would print soft. Regenerate it with crisp detail, or upload the original file.",
-        prompt: "Regenerate this image with crisp, sharp detail and the same composition.",
+        prompt: REASONS.blurry.fix,
       });
     } else if (blur > t.maxBlur) {
       out.push({
         kind: "fix",
         code: "blurry",
-        detail: "The image looks soft or out of focus, so it would print blurry. Regenerate it, or upload the original file.",
-        prompt: "Regenerate this image with crisp, sharp detail and the same composition.",
+        detail: REASONS.blurry.message,
+        prompt: REASONS.blurry.fix,
       });
     }
     if (m.blockiness > t.maxBlockiness) {
       out.push({
         kind: "fix",
         code: "jpeg_artifacts",
-        detail: "The image looks heavily compressed, with visible blocks. Upload the original file, or regenerate it.",
-        prompt: "Regenerate this image at full quality with the same composition.",
+        detail: REASONS.jpeg_artifacts.message,
+        prompt: REASONS.jpeg_artifacts.fix,
       });
     }
   }
@@ -123,7 +124,7 @@ export function technicalReasons(f: Findings, t = THRESHOLDS): { reasons: Classi
       code: "letterbox",
       where: vertical ? "top and bottom" : "left and right",
       detail: `The image has empty bars at the ${vertical ? "top and bottom" : "left and right"}, which would print as blank stripes.`,
-      prompt: "Regenerate the image so the scene fills the whole canvas, with no empty bars at the edges.",
+      prompt: REASONS.letterbox.fix,
     });
   }
   return { reasons: out, ...(crop ? { crop } : {}) };
@@ -133,18 +134,18 @@ export function technicalReasons(f: Findings, t = THRESHOLDS): { reasons: Classi
 export function policyReasons(f: Findings, t = THRESHOLDS): Classified[] {
   const out: Classified[] = [];
   if (f.moderation?.flagged) {
-    out.push({ kind: "reject", code: "content_policy", detail: "We can't print this image because of our content policy." });
+    out.push({ kind: "reject", code: "content_policy", detail: REASONS.content_policy.message });
   }
   const v = f.vision;
   if (!v) return out;
   const hit = (k: keyof typeof t.policy) => v[k].present && v[k].confidence >= t.policy[k] ? v[k] : null;
   const wm = hit("watermark");
-  if (wm) out.push({ kind: "reject", code: "watermark", ...(wm.where ? { where: wm.where } : {}), detail: "The image carries a watermark, so it's likely someone else's work and we can't print it." });
+  if (wm) out.push({ kind: "reject", code: "watermark", ...(wm.where ? { where: wm.where } : {}), detail: REASONS.watermark.message });
   const sig = hit("signature");
-  if (sig) out.push({ kind: "reject", code: "signature", ...(sig.where ? { where: sig.where } : {}), detail: "The image carries someone else's signature, so it's likely someone else's work and we can't print it." });
+  if (sig) out.push({ kind: "reject", code: "signature", ...(sig.where ? { where: sig.where } : {}), detail: REASONS.signature.message });
   for (const k of ["logo_or_brand", "copyrighted_character", "real_person"] as const) {
     const h = hit(k);
-    if (h) out.push({ kind: "reject", code: k, ...(h.where ? { where: h.where } : {}), detail: "We can't print characters, logos or real people we don't have rights to." });
+    if (h) out.push({ kind: "reject", code: k, ...(h.where ? { where: h.where } : {}), detail: REASONS[k].message });
   }
   return out;
 }
@@ -179,7 +180,7 @@ export function visionQualityReasons(f: Findings, t = THRESHOLDS): Classified[] 
     out.push({
       kind: "fix",
       code: "screenshot",
-      detail: "This looks like a screenshot or a photo of a screen. Use the original image file instead.",
+      detail: REASONS.screenshot.message,
     });
   }
   if (v.subject_cut_off.present && v.subject_cut_off.confidence >= t.quality.subject_cut_off) {
@@ -188,7 +189,7 @@ export function visionQualityReasons(f: Findings, t = THRESHOLDS): Classified[] 
       code: "subject_cut_off",
       ...(v.subject_cut_off.where ? { where: v.subject_cut_off.where } : {}),
       detail: `The main subject is cut off at the edge${v.subject_cut_off.where ? ` (${v.subject_cut_off.where})` : ""}.`,
-      prompt: "Regenerate the image with more space around the main subject so nothing is cut off at the edges.",
+      prompt: REASONS.subject_cut_off.fix,
     });
   }
   return out;
@@ -219,7 +220,7 @@ export function decide(f: Findings, checksSkipped: string[], t = THRESHOLDS): Qu
       kind: "fix",
       code: "too_few_pixels",
       detail: `At ${f.width} × ${f.height} px the image is too small for our smallest print (${findSize(SIZES[0]!.sku)!.label}). Ask ChatGPT for the largest version, or a different aspect ratio.`,
-      prompt: "Regenerate this exact image at the largest size you can, keeping the composition the same.",
+      prompt: REASONS.too_few_pixels.fix,
     });
   }
 
