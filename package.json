@@ -1,0 +1,39 @@
+{
+  "name": "letsgetphysical",
+  "version": "1.0.0",
+  "description": "Print-from-chat MCP server: turns a ChatGPT image into a framed print (test environment only)",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haroohar/letsgetphysical.git"
+  },
+  "bugs": {
+    "url": "https://github.com/haroohar/letsgetphysical/issues"
+  },
+  "homepage": "https://github.com/haroohar/letsgetphysical#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
