@@ -2,7 +2,7 @@
  * The MCP server.
  * - `get_price`: Prodigi's live price for a print, read-only.
  * - `request_print`: collects everything a Prodigi order needs, downloads the image and
- *   saves both, with the quoted price, to Google Drive. Nothing is charged or ordered yet;
+ *   saves both, with the quoted price, to Vercel Blob. Nothing is charged or ordered yet;
  *   the saved order is submitted to Prodigi by hand (or by a later version of this server).
  */
 import { randomBytes } from "node:crypto";
@@ -11,15 +11,15 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { CURRENCY, customerPrice, SIZES } from "./catalog.js";
 import { downloadImage, DownloadError, sniffImage } from "./download.js";
-import { DriveError, type Drive } from "./drive.js";
 import { log, redactUrl } from "./log.js";
 import { countryCode, itemOptionsShape, printOptionsShape, toProdigiOrder, type ItemOptions } from "./order.js";
 import { ProdigiError, type Prodigi } from "./prodigi.js";
+import { StorageError, type Storage } from "./storage.js";
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export interface ServerDeps {
-  drive: Drive;
+  storage: Storage;
   prodigi: Prodigi;
   /** Overridable for tests. */
   fetchImage?: (url: string) => Promise<Buffer>;
@@ -44,7 +44,7 @@ const fail = (code: string, text: string, extra: Record<string, unknown> = {}) =
 export function createServer(deps: ServerDeps): McpServer {
   const now = deps.now ?? (() => new Date());
   const fetchImage = deps.fetchImage ?? ((url: string) => downloadImage(url, { maxBytes: MAX_IMAGE_BYTES }));
-  const server = new McpServer({ name: "print-from-chat", version: "0.4.0" });
+  const server = new McpServer({ name: "print-from-chat", version: "0.5.0" });
 
   async function price(o: ItemOptions, country: string): Promise<Price> {
     const q = await deps.prodigi.quote({
@@ -154,21 +154,21 @@ export function createServer(deps: ServerDeps): McpServer {
       }
 
       const receivedAt = now().toISOString();
-      const order = {
-        request_id: requestId,
-        received_at: receivedAt,
-        quoted_price: quoted,
-        note: options.note ?? null,
-        image: { file: `image.${format.ext}`, mime_type: format.mime, bytes: bytes.length, source: image ? "chat_file" : "link" },
-        prodigi_order: toProdigiOrder(requestId, options, null),
-      };
+      const folder = `requests/${receivedAt.slice(0, 19).replace(/[:T]/g, "-")} ${requestId}`;
+      let imageUrl: string;
       try {
-        await deps.drive.saveRequest(`${receivedAt.slice(0, 19).replace(/[:T]/g, "-")} ${requestId}`, [
-          { name: `image.${format.ext}`, mimeType: format.mime, bytes },
-          { name: "order.json", mimeType: "application/json", bytes: Buffer.from(JSON.stringify(order, null, 2)) },
-        ]);
+        imageUrl = await deps.storage.save(`${folder}/image.${format.ext}`, bytes, format.mime);
+        const order = {
+          request_id: requestId,
+          received_at: receivedAt,
+          quoted_price: quoted,
+          note: options.note ?? null,
+          image: { url: imageUrl, mime_type: format.mime, bytes: bytes.length, source: image ? "chat_file" : "link" },
+          prodigi_order: toProdigiOrder(requestId, options, imageUrl),
+        };
+        await deps.storage.save(`${folder}/order.json`, Buffer.from(JSON.stringify(order, null, 2)), "application/json");
       } catch (err) {
-        log("request.save_failed", { request_id: requestId, error: err instanceof DriveError ? err.message : String(err) });
+        log("request.save_failed", { request_id: requestId, error: err instanceof StorageError ? err.message : String(err) });
         return fail("save_failed", "We couldn't send the request just now. Please try again in a minute.");
       }
       log("request.saved", { request_id: requestId, bytes: bytes.length, mime: format.mime });

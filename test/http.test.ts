@@ -3,10 +3,9 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { appsScriptDrive } from "../src/drive.js";
 import { handleMcp } from "../src/handler.js";
 import { prodigiClient } from "../src/prodigi.js";
-import { fakeProdigi, RECIPIENT, recordingDrive } from "./helpers.js";
+import { fakeProdigi, RECIPIENT, recordingStorage } from "./helpers.js";
 
 const servers: Server[] = [];
 async function listen(handler: Parameters<typeof createServer>[1]) {
@@ -18,10 +17,10 @@ async function listen(handler: Parameters<typeof createServer>[1]) {
 afterAll(() => servers.forEach((s) => s.close()));
 
 describe("HTTP endpoint", () => {
-  const { drive, saved } = recordingDrive();
+  const { storage, saved } = recordingStorage();
   let base: string;
   beforeAll(async () => {
-    base = await listen((req, res) => void handleMcp(req, res, /^\/mcp\/([^/?]+)/.exec(req.url ?? "")?.[1], { accessToken: "tok", drive, prodigi: fakeProdigi().prodigi }));
+    base = await listen((req, res) => void handleMcp(req, res, /^\/mcp\/([^/?]+)/.exec(req.url ?? "")?.[1], { accessToken: "tok", storage, prodigi: fakeProdigi().prodigi }));
   });
 
   it("answers 404 without the right token", async () => {
@@ -40,30 +39,6 @@ describe("HTTP endpoint", () => {
     expect((res.structuredContent as { error_code: string }).error_code).toBe("download_failed");
     expect(saved).toHaveLength(0);
     await client.close();
-  });
-});
-
-describe("Apps Script Drive bridge client", () => {
-  it("follows the Apps Script redirect and sends the files", async () => {
-    let posted: any;
-    const url = await listen(async (req, res) => {
-      if (req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
-        posted = JSON.parse(Buffer.concat(chunks).toString());
-        res.writeHead(302, { location: "/result" }).end();
-      } else {
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, folderId: "f9" }));
-      }
-    });
-    const out = await appsScriptDrive(`${url}/exec`, "s3cret").saveRequest("req 1", [{ name: "image.png", mimeType: "image/png", bytes: Buffer.from("hi") }]);
-    expect(out).toEqual({ folderId: "f9" });
-    expect(posted).toEqual({ secret: "s3cret", folderName: "req 1", files: [{ name: "image.png", mimeType: "image/png", data: Buffer.from("hi").toString("base64") }] });
-  });
-
-  it("raises when the bridge refuses", async () => {
-    const url = await listen((_req, res) => res.writeHead(200).end(JSON.stringify({ ok: false, error: "forbidden" })));
-    await expect(appsScriptDrive(url, "x").saveRequest("r", [])).rejects.toThrow(/forbidden/);
   });
 });
 

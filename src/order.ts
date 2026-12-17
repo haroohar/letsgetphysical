@@ -77,12 +77,12 @@ export interface ProdigiOrder {
     copies: number;
     sizing: (typeof FITS)[keyof typeof FITS]["sizing"];
     attributes: { color: string };
-    /** `url` must be a public link to the print file; null until one is published. */
-    assets: { printArea: "default"; url: string | null }[];
+    /** A public link to the print file. */
+    assets: { printArea: "default"; url: string }[];
   }[];
 }
 
-export function toProdigiOrder(requestId: string, o: PrintOptions, printFileUrl: string | null): ProdigiOrder {
+export function toProdigiOrder(requestId: string, o: PrintOptions, printFileUrl: string): ProdigiOrder {
   const r = o.recipient;
   const a = r.address;
   return {

@@ -1,6 +1,6 @@
 # letsgetphysical: print from chat
 
-An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image to be printed as a framed fine-art print. It collects everything a [Prodigi](https://www.prodigi.com/print-api/docs/v4/) order needs and saves the image and the order to a Google Drive folder. Orders are placed by hand for now. No payment is taken and nothing is sent to Prodigi yet.
+An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image to be printed as a framed fine-art print. It collects everything a [Prodigi](https://www.prodigi.com/print-api/docs/v4/) order needs and saves the image and the order to [Vercel Blob](https://vercel.com/docs/vercel-blob). Orders are placed by hand for now. No payment is taken and nothing is sent to Prodigi yet.
 
 ## The tools
 
@@ -10,7 +10,7 @@ An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image t
 
 | Input | Required | Becomes in the Prodigi order |
 | --- | --- | --- |
-| `image` (ChatGPT file) or `image_url` (https link) | one of them | `items[].assets[].url` once the print file is published |
+| `image` (ChatGPT file) or `image_url` (https link) | one of them | `items[].assets[].url`: the image's Blob URL |
 | `size`: `30x40cm`, `40x50cm`, `50x70cm` | yes | `items[].sku` (see `src/catalog.ts`) |
 | `frame_color`: `black`, `white` | yes | `items[].attributes.color` |
 | `fit`: `crop` (default), `whole_image` | no | `items[].sizing`: `fillPrintArea`, `fitPrintArea` |
@@ -21,9 +21,11 @@ An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image t
 
 The tool description tells the model to ask for every required field, show the total from `get_price`, and confirm the order with the user before calling. The quoted price is saved with the request.
 
-Each request becomes a subfolder of **Print requests** in Google Drive, named `<timestamp> <request_id>`. It holds:
-- `image.png` or `image.jpg`: the original image
-- `order.json`: the request and its `quoted_price`, plus `prodigi_order`, a ready-to-send body for `POST /v4.0/orders`. The asset `url` is null until a public print-file link exists.
+Each request is saved in the Blob store under `requests/<timestamp> <request_id>/`. To see the requests, open the Vercel project, then Storage, then the `letsgetphysical-prints` store. Each request holds:
+- `image-<suffix>.png` or `.jpg`: the original image. Its URL is the print file Prodigi downloads.
+- `order-<suffix>.json`: the request and its `quoted_price`, plus `prodigi_order`, a ready-to-send body for `POST /v4.0/orders`.
+
+Blob adds a random suffix to each file name, so the URLs can't be guessed. They are public to anyone who has the link, and `order.json` holds the recipient's address.
 
 ## How it runs
 
@@ -31,10 +33,10 @@ Each request becomes a subfolder of **Print requests** in Google Drive, named `<
 | --- | --- |
 | Tool | `src/server.ts`, with the order schema and the Prodigi mapping in `src/order.ts` and `src/catalog.ts` |
 | HTTP | `src/handler.ts`: stateless Streamable HTTP with JSON responses, served by `api/mcp.js` on Vercel |
-| Drive | `drive-bridge/Code.gs`: a Google Apps Script web app that runs as the folder owner. The server sends it each request together with a shared secret |
+| Storage | `src/storage.ts`: Vercel Blob, using the store connected to the project |
 | Access | The MCP URL is `/mcp/<ACCESS_TOKEN>`. Anyone with the URL can send requests; change the token to cut access |
 
-Environment variables: `ACCESS_TOKEN`, `DRIVE_BRIDGE_URL`, `DRIVE_BRIDGE_SECRET`, `PRODIGI_API_KEY`, and optionally `PRODIGI_API_URL` (defaults to the sandbox). See `.env.example`.
+Environment variables: `ACCESS_TOKEN`, `BLOB_READ_WRITE_TOKEN` (added when the store is connected), `PRODIGI_API_KEY`, and optionally `PRODIGI_API_URL` (defaults to the sandbox). See `.env.example`.
 
 ```bash
 npm install
@@ -45,10 +47,9 @@ npm test
 ```
 
 ```bash
-ACCESS_TOKEN=dev DRIVE_BRIDGE_URL=... DRIVE_BRIDGE_SECRET=... npm run dev
+ACCESS_TOKEN=dev BLOB_READ_WRITE_TOKEN=... PRODIGI_API_KEY=... npm run dev
 ```
 
 ## Before the first real order
 
 - US quotes carry Prodigi's sales-tax warning (tax shows as $0.00, but US sales tax may be added). Check how tax is billed before charging customers.
-- Prodigi needs a public link to the print file. Drive files are private, so the image must be published somewhere first.
