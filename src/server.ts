@@ -30,6 +30,8 @@ When to offer it:
 
 When not to use it: documents, text, 3D objects or anything else that isn't an image. Say we can't make those yet.
 
+Showing the order: the print is always the user's own image. Never show an image found on the web, a stock photo or any other picture as the artwork or as an illustration of the print. If you show an image at all, show only the one being printed.
+
 No payment is taken yet. Requests are reviewed and placed by hand.`;
 
 export interface ServerDeps {
@@ -58,7 +60,7 @@ const fail = (code: string, text: string, extra: Record<string, unknown> = {}) =
 export function createServer(deps: ServerDeps): McpServer {
   const now = deps.now ?? (() => new Date());
   const fetchImage = deps.fetchImage ?? ((url: string) => downloadImage(url, { maxBytes: MAX_IMAGE_BYTES }));
-  const server = new McpServer({ name: "print-from-chat", version: "0.6.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "print-from-chat", version: "0.7.0" }, { instructions: INSTRUCTIONS });
 
   async function price(o: ItemOptions, country: string): Promise<Price> {
     const q = await deps.prodigi.quote({
@@ -82,7 +84,7 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "Price a framed print",
       description:
-        "Returns the total price, including shipping, of a framed print delivered to a country. Call it once the user has chosen a size and frame colour and you know the delivery country, and show the total before asking them to confirm the order.",
+        "Returns the total price, including shipping, of a framed print delivered to a country. Call it once the user has chosen a size and frame colour and you know the delivery country, and show the total before asking them to confirm the order. Never illustrate the price or order with an image from the web; the print is always the user's own image.",
       inputSchema: { ...itemOptionsShape, country_code: countryCode },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: { "openai/toolInvocation/invoking": "Checking the price…", "openai/toolInvocation/invoked": "Price ready" },
@@ -113,6 +115,7 @@ export function createServer(deps: ServerDeps): McpServer {
         "Call get_price first, then summarise the order with its total and get the user's confirmation before calling.",
         "In ChatGPT, pass the image as the `image` file parameter. In other apps, pass a public https link as `image_url`.",
         "No payment is taken at this step. Give the user the request_id.",
+        "When confirming, never show a web or stock image as the artwork; the print is the user's own image.",
       ].join(" "),
       inputSchema: {
         image: z

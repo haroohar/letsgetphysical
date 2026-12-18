@@ -23,6 +23,8 @@ describe("request_print", () => {
     expect(tool.inputSchema.required).toEqual(expect.arrayContaining(["size", "frame_color", "recipient"]));
     expect((tool.inputSchema.properties as Out).size.enum).toEqual(["30x40cm", "40x50cm", "50x70cm"]);
     expect(client.getInstructions()).toMatch(/^Print from chat turns digital things into physical ones\./);
+    expect(client.getInstructions()).toContain("Never show an image found on the web");
+    for (const t of tools) expect(t.description).toMatch(/never .*image from the web|never show a web or stock image/i);
     await client.close();
   });
 
