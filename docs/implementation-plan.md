@@ -12,7 +12,7 @@ The customer journey this plan builds is on the storyboard canvas: https://claud
 | 4 | Picture 2: the chat suggests a wall photo and draws an illustration | 2a (instructions only; the chat app draws it) |
 | 5 | Confirm and get the payment link | 2 |
 | 6 | Payment page (Stripe) | 2 |
-| 7 | After payment | 3 |
+| 7 | After payment: thank-you page, then email only | 3 |
 | 8 | Shipped and delivered | 3 |
 | If 1–5 | When things go wrong: too small, payment problems, company workspace, no wall picture, budget reached | 2a, 2, 3 and 4 |
 | Phone | Picture 1 and payment on a phone | 2a and 4 |
@@ -61,7 +61,7 @@ The customer journey this plan builds is on the storyboard canvas: https://claud
 25. **You:** create a Resend account and verify your domain (I'll give you the DNS records).
 26. **Me:** open the secure form for the Resend key. **You:** paste it there.
 27. **You:** decide approve-first mode, the cancellation window and who handles damaged prints.
-28. **Me:** build sending to Prodigi, the automatic refund, status updates, customer emails, `get_order_status` and the admin actions.
+28. **Me:** build sending to Prodigi, the automatic refund, status updates, the four customer emails, the support inbox and the admin actions.
 29. **You:** approve one test order in `/admin` and follow it to "shipped" with tracking.
 
 ### Phase 4: the ChatGPT card
@@ -276,8 +276,12 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 - **Send each paid order to Prodigi** with the enhanced image, address and items, with an idempotency key so it can never be sent twice.
 - **If Prodigi rejects an order, refund automatically** and alert you.
 - **Prodigi status callbacks:** in production, shipped with tracking, cancelled. The history shows in `/admin`.
-- **Customer emails through Resend:** "order confirmed" and "shipped, here's your tracking".
-- **A `get_order_status` tool** for "where's my print?"
+- **After payment, everything is by email; nothing continues in the chat.** The thank-you page says so, and the server's instructions tell the chat not to follow up on orders. Four customer emails go out through Resend, each with the order number and a reply address:
+  1. Order confirmed: sent right after payment.
+  2. Being made: sent when Prodigi starts production.
+  3. On its way: sent when it ships, with tracking.
+  4. Delivered: sent on delivery, with "reply with a photo if anything is wrong".
+- **Support inbox:** replies to any email reach you.
 - **Admin actions:** approve, refund, cancel (while Prodigi still allows it) and resend an email.
 
 **Your items**
