@@ -1,4 +1,4 @@
-# Print from chat: implementation plan
+# Let’s Get Physical: implementation plan
 
 From today's setup (requests saved, nothing charged) to paid orders that Prodigi prints and ships. Each phase is built and tested on Stripe's test mode and Prodigi's sandbox, so no real money moves until Phase 5.
 
@@ -7,13 +7,15 @@ The customer journey this plan builds is on the storyboard canvas: https://claud
 | # | Step in the storyboard | Built in |
 | --- | --- | --- |
 | 1 | The request | Today's server, with instructions updated in 2a |
-| 2 | Enhance for print (upscaling) | **2a** |
-| 3 | Picture 1 and the quality check | **2a** |
-| 4 | Size, frame and price | 2a (preview) and 2 (price) |
-| 5 | Picture 2 on their wall | 2a (instructions only; the chat app draws it) |
-| 6 | Confirm and get the payment link | 2 |
-| 7 | Payment page (Stripe) | 2 |
-| 8 | After payment | 3 |
+| 2 | Picture 1: enhanced quietly, with price and true size | **2a** (and prices from 2) |
+| 3 | Compare sizes and frames | 2a |
+| 4 | Picture 2: the chat suggests a wall photo and draws an illustration | 2a (instructions only; the chat app draws it) |
+| 5 | Confirm and get the payment link | 2 |
+| 6 | Payment page (Stripe) | 2 |
+| 7 | After payment | 3 |
+| 8 | Shipped and delivered | 3 |
+| If 1–5 | When things go wrong: too small, payment problems, company workspace, no wall picture, budget reached | 2a, 2, 3 and 4 |
+| Phone | Picture 1 and payment on a phone | 2a and 4 |
 
 **Status:** today the server has `get_price` and `request_print`, saves requests to Vercel Blob, and charges nothing. No phase below has started.
 
@@ -30,7 +32,7 @@ The customer journey this plan builds is on the storyboard canvas: https://claud
 4. **You:** choose a support email.
 5. **You:** say whether you own a domain for the store.
 6. **You:** decide the margin, or say "use your round prices".
-7. **You:** decide the countries you ship to, the currency and the store name (recommendations are in Phase 0 below).
+7. **You:** decide the countries you ship to and the currency (recommendations are in Phase 0 below). The store name is decided: Let’s Get Physical.
 
 ### Phase 1: order records (can start right after step 1)
 8. **Me:** propose adding the Neon database in Vercel. **You:** approve it.
@@ -99,6 +101,7 @@ The phases below give the details, the options and my recommendation for each de
   - **Picture 2** shows the print on the customer's wall. The chat app draws it with its own image generator from a photo of their wall, and it is labelled as an illustration. We never change the artwork, and the wall photo never reaches our server.
 - **Upscaling:** use AI upscaling, but only when the image is too small for the chosen size.
 - **Usage caps before purchase:** use image fingerprints, ChatGPT's anonymous user ID, per-person connector links and a daily budget (details in Phase 2a).
+- **Store name:** Let’s Get Physical.
 - **No web or stock images** are ever shown as the artwork. This rule is already in the server's instructions.
 
 ---
@@ -120,7 +123,6 @@ The phases below give the details, the options and my recommendation for each de
 | Who collects the address | A: the Stripe page · B: the chat | A |
 | Currency | USD only · several | USD only for now |
 | Where you ship | Everywhere Prodigi ships · a list | Start with the US, UK, EU and Israel |
-| Store or brand name | Keep "Print from chat" or choose a new name | Your call. It appears on the payment page and in emails. |
 
 ---
 
@@ -150,9 +152,9 @@ The phases below give the details, the options and my recommendation for each de
 
 ## Phase 2a: Enhance, quality check and preview (me, about 3 days)
 
-**Goal:** the customer sees exactly what will be printed, and it looks good, before they pay. This covers storyboard steps 2–5.
+**Goal:** the customer sees exactly what will be printed, and it looks good, before they pay. This covers storyboard steps 2–4.
 
-### Enhance for print (AI upscaling, storyboard step 2)
+### Enhance for print (AI upscaling, quietly inside storyboard step 2)
 
 **What I build**
 - **Measure first:** work out pixels per inch (ppi) for the chosen size. An image that is already sharp enough, such as a camera photo, skips this step.
@@ -160,7 +162,7 @@ The phases below give the details, the options and my recommendation for each de
   - Your 1254 px test image goes from about 46 ppi to about 137 ppi at 50×70.
 - **Fingerprint cache:** the result is stored under a hash of the image. Changing the size, frame or fit, reopening the preview or the chat reuses it for free.
 - **Faithfulness checks:** keep the original, and flag the result if faces or text came out distorted. If they did, fall back to the original and offer a smaller size.
-- **The chat shows the progress** ("Enhancing your image for print… about 15 seconds") and an "Enhanced for print" card with the original and enhanced close-ups side by side.
+- **Quiet for the customer:** while it runs the chat shows "Enhancing your image for print…"; afterwards Picture 1 just carries an "Enhanced for print" label.
 - **The printed file:** a paid order sends Prodigi the enhanced file, and the order records which file was used.
 
 **Caps, because anyone can use it before paying**
@@ -177,7 +179,7 @@ The phases below give the details, the options and my recommendation for each de
 - Show you the close-ups blind on the canvas, labelled A and B. If you can't tell them apart, we use the cheaper one.
 - Record the real speed and cost, and put the winning close-up into storyboard step 2.
 
-### Quality check (storyboard step 3)
+### Quality check (storyboard step 2)
 
 **What I build:** checks that run on every image and are stored with the order, so you can see what the customer was shown.
 
@@ -193,17 +195,20 @@ The phases below give the details, the options and my recommendation for each de
 
 Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 
-### Picture 1: the real print (storyboard steps 3–4)
+### Picture 1: the real print (storyboard steps 2–3)
 
 **What I build**
 - A **`preview_print` tool**, drawn with sharp and no AI. It shows the image cropped exactly as Prodigi will crop it, in the chosen frame at true proportions, with a shadow.
-- Shows "crop to fill" and "Whole image" side by side, and both frame colours.
+- Shows "crop to fill" and "Whole image", and both frame colours.
+- **Price and quality on every size** from the first preview, with delivery to the country the chat app suggests (or the chat asks).
+- **True-scale view:** the framed print above a 2-metre sofa, drawn in code, so the customer can judge the size.
+- **"Enhanced for print"** label, with the before/after close-up behind a "See the difference" link.
 - `get_price` returns the price together with the preview and quality results.
 - Picture 1 is reused on the Stripe page (Phase 2) and in the ChatGPT card (Phase 4).
 
-### Picture 2: on their wall (storyboard step 5)
+### Picture 2: in their living room (storyboard step 4)
 
-**What I build (instructions only):** tell the chat app to offer once to show the print on the customer's wall. It asks for a photo of the wall and a rough width, such as the sofa's, then draws an illustration with its own image generator.
+**What I build (instructions only):** after the customer picks a frame, the chat suggests once: "Take a photo of the wall where you'd like to hang it, with the sofa or furniture below in the picture, and tell me roughly how wide it is." Then it draws an illustration with its own image generator. Chat apps that can't draw fall back to the true-scale sofa view and a tip to mark the size on the wall.
 - It is always labelled "Illustration only: size and details are approximate", and Picture 1 remains the promise.
 - Chat apps that can't generate images skip this step.
 - Nothing is stored on our server.
@@ -236,7 +241,7 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 
 ## Phase 2: Payment (me, about 1–2 days, Stripe test mode)
 
-**Goal:** a customer can pay from the chat (storyboard steps 6–7).
+**Goal:** a customer can pay from the chat (storyboard steps 5–6).
 
 **What I build**
 - `get_price` returns your price (Prodigi cost plus margin) and hides Prodigi's cost.
@@ -265,7 +270,7 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 
 ## Phase 3: Fulfilment (me, about 1–2 days, Prodigi sandbox)
 
-**Goal:** paid orders reach Prodigi and status flows back (storyboard step 8).
+**Goal:** paid orders reach Prodigi and status flows back (storyboard steps 7–8).
 
 **What I build**
 - **Send each paid order to Prodigi** with the enhanced image, address and items, with an idempotency key so it can never be sent twice.
