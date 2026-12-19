@@ -211,6 +211,8 @@ To avoid floods of email, repeats of the same alert are grouped into one email p
 
 ## Phase 1: Order records, privacy and monitoring (me, about 1.5 days)
 
+**Status:** approved on Dec 19, 2026 ([review canvas](https://claude.ai/artifact/Quyg6d3VRdP6tabp5oCR5b)), with per-person connector links, the daily summary at 08:00 Israel time (06:00 UTC) and error alerts at 5 errors in 10 minutes. Code built and tested; going live waits for the database, the admin password and the Resend key (steps 11, 12 and 6).
+
 **Goal:** a private place for orders, and no personal data in public files.
 
 **What I build**

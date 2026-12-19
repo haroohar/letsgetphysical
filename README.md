@@ -1,6 +1,6 @@
-# letsgetphysical: print from chat
+# Let’s Get Physical
 
-An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image to be printed as a framed fine-art print. It collects everything a [Prodigi](https://www.prodigi.com/print-api/docs/v4/) order needs and saves the image and the order to [Vercel Blob](https://vercel.com/docs/vercel-blob). Orders are placed by hand for now. No payment is taken and nothing is sent to Prodigi yet.
+An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image to be printed as a framed fine-art print. It collects everything a [Prodigi](https://www.prodigi.com/print-api/docs/v4/) order needs, keeps the image in [Vercel Blob](https://vercel.com/docs/vercel-blob) and the order, with the customer's details, in a private Postgres database, and emails the owner. Orders are placed by hand for now. No payment is taken and nothing is sent to Prodigi yet.
 
 ## The tools
 
@@ -21,11 +21,28 @@ An MCP server that lets someone in ChatGPT (or any MCP chat app) send an image t
 
 The tool description tells the model to ask for every required field, show the total from `get_price`, and confirm the order with the user before calling. The quoted price is saved with the request.
 
-Each request is saved in the Blob store under `requests/<timestamp> <request_id>/`. To see the requests, open the Vercel project, then Storage, then the `letsgetphysical-prints` store. Each request holds:
-- `image-<suffix>.png` or `.jpg`: the original image. Its URL is the print file Prodigi downloads.
-- `order-<suffix>.json`: the request and its `quoted_price`, plus `prodigi_order`, a ready-to-send body for `POST /v4.0/orders`.
+Each request is split in two:
+- **Blob** holds only the image, under `requests/<timestamp> <request_id>/image-<suffix>.png` (or `.jpg`). The random suffix makes the URL unguessable; it is the print file Prodigi downloads. No names, emails or addresses.
+- **The database** (`orders` table) holds everything else: the customer, the choices, the quoted price, `prodigi_order` (a ready-to-send body for `POST /v4.0/orders`) and a history of changes. Only `/admin` reads it.
 
-Blob adds a random suffix to each file name, so the URLs can't be guessed. They are public to anyone who has the link, and `order.json` holds the recipient's address.
+Older versions saved a public `order.json` next to each image. The first time `/admin` is opened, those files are moved into the database and deleted.
+
+## Admin, stats and emails
+
+`/admin` (password: `ADMIN_PASSWORD`) has four pages:
+- **Orders**: every request, with search, filters and CSV export.
+- **Order detail**: the picture, choices, customer, price and history, a notes field, and Cancel.
+- **Stats**: people connected, people who used it in the last 7 days, new people, requests, a daily chart of different people, a funnel in people, and breakdowns by link and chat app.
+- **Connector links**: a link per person or group (`/mcp/<token>`, token shown once and stored only as a hash), each of which can be turned off. The original `ACCESS_TOKEN` link keeps working and counts as “Shared link”.
+
+Every MCP request is logged to the `usage` table: event, tool, outcome, link, chat app and a scrambled person ID (an HMAC of ChatGPT's anonymous `openai/subject`; by link when the app sends none). Never names, emails, addresses, images or chat text. Usage is kept 13 months; error codes 30 days.
+
+Emails go to `ALERT_EMAIL` through [Resend](https://resend.com):
+- **New print request**: on every `request_print`.
+- **Daily summary**: yesterday's numbers, at 06:00 UTC (08:00 in Israel in winter), from Vercel Cron calling `/api/daily`. Skipped on days with no activity unless `DAILY_SUMMARY_WHEN_QUIET=true`.
+- **Something broke**: 5 errors of one kind in 10 minutes; at most one email per kind per hour.
+
+`/health` answers 200 while the function and database are up, for an uptime monitor.
 
 ## How it runs
 
@@ -33,10 +50,13 @@ Blob adds a random suffix to each file name, so the URLs can't be guessed. They 
 | --- | --- |
 | Tool | `src/server.ts`, with the order schema and the Prodigi mapping in `src/order.ts` and `src/catalog.ts` |
 | HTTP | `src/handler.ts`: stateless Streamable HTTP with JSON responses, served by `api/mcp.js` on Vercel |
-| Storage | `src/storage.ts`: Vercel Blob, using the store connected to the project |
-| Access | The MCP URL is `/mcp/<ACCESS_TOKEN>`. Anyone with the URL can send requests; change the token to cut access |
+| Storage | `src/storage.ts`: Vercel Blob (images only) |
+| Database | `src/db.ts`: Postgres via `DATABASE_URL` (Neon in production); tables are created on first use |
+| Admin | `src/admin.ts`, served by `api/admin.js` at `/admin` |
+| Emails | `src/email.ts` (Resend), daily job in `src/cron.ts` served by `api/daily.js` |
+| Access | The MCP URL is `/mcp/<ACCESS_TOKEN>` or `/mcp/<link token>` from `/admin/links`. Change `ACCESS_TOKEN` or turn a link off to cut access |
 
-Environment variables: `ACCESS_TOKEN`, `BLOB_READ_WRITE_TOKEN` (added when the store is connected), `PRODIGI_API_KEY`, and optionally `PRODIGI_API_URL` (defaults to the sandbox). See `.env.example`.
+Environment variables are listed in `.env.example`.
 
 ```bash
 npm install
@@ -47,7 +67,7 @@ npm test
 ```
 
 ```bash
-ACCESS_TOKEN=dev BLOB_READ_WRITE_TOKEN=... PRODIGI_API_KEY=... npm run dev
+ACCESS_TOKEN=dev DATABASE_URL=... BLOB_READ_WRITE_TOKEN=... PRODIGI_API_KEY=... ADMIN_PASSWORD=... npm run dev
 ```
 
 ## Before the first real order

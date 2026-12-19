@@ -1,7 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { PGlite } from "@electric-sql/pglite";
+import { Db, type Sql } from "../src/db.js";
+import type { Mailer } from "../src/email.js";
 import { ProdigiError, type Prodigi, type QuoteRequest } from "../src/prodigi.js";
-import { createServer } from "../src/server.js";
+import { createServer, type CallContext } from "../src/server.js";
 import { StorageError, type Storage } from "../src/storage.js";
 
 export const PNG = Buffer.from(
@@ -48,10 +51,40 @@ export function fakeProdigi(fail = false) {
   return { prodigi, calls };
 }
 
-export async function connect(opts: { storage: Storage; prodigi?: Prodigi; bytes?: Buffer }) {
+/** A real Postgres in memory (PGlite), fresh for each call. */
+export function testDb(): { db: Db; sql: Sql } {
+  const pg = new PGlite();
+  const sql: Sql = {
+    async query(text, params = []) {
+      if (!params.length && text.includes(";")) {
+        const results = await pg.exec(text);
+        return (results.at(-1)?.rows ?? []) as never;
+      }
+      return (await pg.query(text, params)).rows as never;
+    },
+  };
+  return { db: new Db(sql), sql };
+}
+
+export function recordingMailer(fail = false) {
+  const sent: { subject: string; html: string; text: string }[] = [];
+  const mailer: Mailer = {
+    async send(msg) {
+      if (fail) throw new Error("mail down");
+      sent.push(msg);
+    },
+  };
+  return { mailer, sent };
+}
+
+export async function connect(opts: { storage: Storage; prodigi?: Prodigi; bytes?: Buffer; db?: Db; mailer?: Mailer; ctx?: CallContext }) {
   const server = createServer({
     storage: opts.storage,
     prodigi: opts.prodigi ?? fakeProdigi().prodigi,
+    db: opts.db,
+    mailer: opts.mailer,
+    ctx: opts.ctx,
+    adminUrl: "https://site.example/admin",
     fetchImage: async () => opts.bytes ?? PNG,
     now: () => new Date("2026-12-17T10:20:30Z"),
   });

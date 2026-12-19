@@ -3,7 +3,16 @@
   "buildCommand": "npm run build",
   "outputDirectory": "public",
   "functions": {
-    "api/mcp.js": { "maxDuration": 60, "includeFiles": "dist/**" }
+    "api/mcp.js": { "maxDuration": 60, "includeFiles": "dist/**" },
+    "api/admin.js": { "maxDuration": 30, "includeFiles": "dist/**" },
+    "api/daily.js": { "maxDuration": 60, "includeFiles": "dist/**" },
+    "api/health.js": { "maxDuration": 10, "includeFiles": "dist/**" }
   },
-  "rewrites": [{ "source": "/mcp/:token", "destination": "/api/mcp?token=:token" }]
+  "rewrites": [
+    { "source": "/mcp/:token", "destination": "/api/mcp?token=:token" },
+    { "source": "/admin", "destination": "/api/admin?path=" },
+    { "source": "/admin/:path*", "destination": "/api/admin?path=:path*" },
+    { "source": "/health", "destination": "/api/health" }
+  ],
+  "crons": [{ "path": "/api/daily", "schedule": "0 6 * * *" }]
 }
