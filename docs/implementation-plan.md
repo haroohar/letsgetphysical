@@ -29,65 +29,72 @@ The customer journey this plan builds is on the storyboard canvas: https://claud
 1. **You:** say whether your Stripe account is ready, or create one (test mode is enough).
 2. **You:** create a fal.ai account, add about $10 of credit and create an API key.
 3. **Me:** open the secure form for the fal.ai key. **You:** paste the key there, never in the chat.
-4. **You:** choose a support email.
-5. **You:** say whether you own a domain for the store.
-6. **You:** decide the margin, or say "use your round prices".
-7. **You:** decide the countries you ship to and the currency (recommendations are in Phase 0 below). The store name is decided: Let’s Get Physical.
+4. **You:** choose a support email, and the email address where you want order emails, alerts and the daily summary.
+5. **You:** create a free Resend account (it sends all our emails). Emails to your own address work straight away; your domain is verified later, in Phase 3.
+6. **Me:** open the secure form for the Resend key. **You:** paste it there.
+7. **You:** say whether you own a domain for the store.
+8. **You:** decide the margin, or say "use your round prices".
+9. **You:** decide the countries you ship to and the currency (recommendations are in Phase 0 below). The store name is decided: Let’s Get Physical.
+10. **You:** choose the payment provider. Stripe doesn't support businesses in Israel; PayPal is the recommended alternative (see Phase 0).
 
-### Phase 1: order records (can start right after step 1)
-8. **Me:** propose adding the Neon database in Vercel. **You:** approve it.
-9. **You:** choose the admin password, or let me generate one.
-10. **Me:** build the orders table, save requests to it, move the existing `order.json` files into it and delete them, then build `/admin`.
-11. **You:** open `/admin` and check that your test requests show every detail.
+### Phase 1: order records and monitoring (can start right after step 1; the emails need step 6)
+11. **Me:** propose adding the Neon database in Vercel. **You:** approve it.
+12. **You:** choose the admin password, or let me generate one.
+13. **Me:** build the orders table, save requests to it, move the existing `order.json` files into it and delete them, then build `/admin`.
+14. **Me:** build logging and usage tracking: every request logged, connections and unique people counted, a **Stats** page in `/admin`, error alerts and the daily summary email.
+15. **You:** open `/admin` and check that your test requests show every detail.
+16. **You:** connect from ChatGPT, use a tool, and check that the Stats page counts you once. Confirm the daily summary email arrives the next morning.
 
 ### Phase 2a: enhance, quality check and preview
-12. **Me:** run the upscaler test (Topaz vs Recraft Crisp) and put the blind A/B close-ups on the canvas.
-13. **You:** send 5–10 real images people might print (optional; otherwise I pick some).
-14. **You:** judge the blind comparison and pick A or B.
-15. **You:** confirm or change the 2a decisions: sharpness ratings, warning override, per-user cap, per-person links and daily budget.
-16. **Me:** build the upscale step with the fingerprint cache, caps, budget and fallback.
-17. **Me:** build the quality checks.
-18. **Me:** build `preview_print` (Picture 1), and add the Picture 2 instructions.
-19. **You:** try it in ChatGPT and tell me what to change in Picture 1.
+17. **Me:** run the upscaler test (Topaz vs Recraft Crisp) and put the blind A/B close-ups on the canvas.
+18. **You:** send 5–10 real images people might print (optional; otherwise I pick some).
+19. **You:** judge the blind comparison and pick A or B.
+20. **You:** confirm or change the 2a decisions: sharpness ratings, warning override, per-user cap, per-person links and daily budget.
+21. **Me:** build the upscale step with the fingerprint cache, caps, budget and fallback, logging the cost of every upscale and emailing you at 80% and 100% of the daily budget.
+22. **Me:** build the quality checks.
+23. **Me:** build `preview_print` (Picture 1), and add the Picture 2 instructions.
+24. **You:** try it in ChatGPT and tell me what to change in Picture 1.
 
 ### Phase 2: payment (Stripe test mode)
-20. **You:** in Stripe, set the business name, logo, colour and support email.
-21. **Me:** open the secure form for the Stripe **test** keys. **You:** paste them there.
-22. **You:** decide the phone number and promo-code options (recommendations below).
-23. **Me:** build `create_checkout`, the payment page, the webhook and the paid-order email to you.
-24. **You:** pay with the test card `4242 4242 4242 4242` from ChatGPT, then check the order in `/admin` and the email.
+25. **You:** in Stripe, set the business name, logo, colour and support email.
+26. **Me:** open the secure form for the Stripe **test** keys. **You:** paste them there.
+27. **You:** decide the phone number and promo-code options (recommendations below).
+28. **Me:** build `create_checkout`, the payment page, the webhook, the **new-order email to you** with every detail, and the payment alerts.
+29. **You:** pay with the test card `4242 4242 4242 4242` from ChatGPT, then check the order in `/admin`, the new-order email, and that the Stats page shows the purchase in the funnel.
 
 ### Phase 3: fulfilment (Prodigi sandbox)
-25. **You:** create a Resend account and verify your domain (I'll give you the DNS records).
-26. **Me:** open the secure form for the Resend key. **You:** paste it there.
-27. **You:** decide approve-first mode, the cancellation window and who handles damaged prints.
-28. **Me:** build sending to Prodigi, the automatic refund, status updates, the four customer emails, the support inbox and the admin actions.
-29. **You:** approve one test order in `/admin` and follow it to "shipped" with tracking.
+30. **You:** verify your domain in Resend, so customer emails come from your address (I'll give you the DNS records).
+31. **You:** decide approve-first mode, the cancellation window and who handles damaged prints.
+32. **Me:** build sending to Prodigi, the automatic refund, status updates, the four customer emails, the support inbox and the admin actions, plus alerts for rejected, stuck and refunded orders and for customer emails that bounce.
+33. **You:** approve one test order in `/admin` and follow it to "shipped" with tracking.
 
 ### Phase 4: the ChatGPT card
-30. **Me:** show two designs for the card. **You:** pick one.
-31. **Me:** build the card, update the instructions and update the PDF guide.
-32. **You:** test it in your personal ChatGPT.
-33. **You:** test it in the company workspace (or ask its admin to allow `create_checkout` there).
+34. **Me:** show two designs for the card. **You:** pick one.
+35. **Me:** build the card, update the instructions and update the PDF guide.
+36. **You:** test it in your personal ChatGPT.
+37. **You:** test it in the company workspace (or ask its admin to allow `create_checkout` there).
 
 ### Testing and safety
-34. **Me:** set up the staging copy, the scripted test-card runs, the chat tests, spending limits, the daily check and alerts.
-35. **You:** confirm the spending limits ($300 per order, 10 orders a day).
-36. **You:** read the test report and give the go-ahead.
+38. **Me:** set up the staging copy, the scripted test-card runs, the chat tests, spending limits, the daily check and the health check address for uptime monitoring.
+39. **You:** create a free uptime-monitor account (UptimeRobot or Better Stack) and add the health check address I give you, so you hear within minutes if the service goes down.
+40. **Me:** run an alert fire drill: trigger every alert once on staging. **You:** confirm each email arrives and is clear.
+41. **You:** confirm the spending limits ($300 per order, 10 orders a day).
+42. **You:** read the test report and give the go-ahead.
 
 ### Phase 5: go live
-37. **Me:** draft the terms of sale, refund policy and privacy note. **You:** have a lawyer check them.
-38. **You:** ask an accountant where you must collect sales tax or VAT.
-39. **You:** activate Stripe (business details and bank account).
-40. **Me:** open the secure form for the **live** Stripe keys. **You:** paste them there.
-41. **You:** add a billing card at Prodigi.
-42. **Me:** open the secure form for the **live** Prodigi key. **You:** paste it there.
-43. **You:** turn on two-factor sign-in at Vercel, Stripe, Prodigi, fal.ai and Resend.
-44. **Me:** switch to live keys, connect the domain, issue new private connector links, add a proper admin login and turn on Stripe Tax.
-45. **You:** place a real order to yourself for the smallest print, and judge the print that arrives.
-46. **Me:** refund one real order end to end. **You:** confirm the refund arrives.
-47. **You:** give the connector links to 5–10 friends, and approve their orders in `/admin`.
-48. **You:** after 20 orders or 2 weeks with no problems, tell me to switch off approve-first mode and open it up.
+43. **Me:** draft the terms of sale, refund policy and privacy note. **You:** have a lawyer check them.
+44. **You:** ask an accountant where you must collect sales tax or VAT.
+45. **You:** activate Stripe (business details and bank account).
+46. **Me:** open the secure form for the **live** Stripe keys. **You:** paste them there.
+47. **You:** add a billing card at Prodigi.
+48. **Me:** open the secure form for the **live** Prodigi key. **You:** paste it there.
+49. **You:** turn on two-factor sign-in at Vercel, Stripe (or PayPal), Prodigi, fal.ai, Resend and the uptime monitor.
+50. **Me:** switch to live keys, connect the domain, issue new private connector links (one per invitee, named, so the Stats page shows who connected), add a proper admin login and turn on Stripe Tax. Stats and alerts start fresh on live data; test data is kept apart.
+51. **You:** place a real order to yourself for the smallest print, and judge the print that arrives.
+52. **Me:** refund one real order end to end. **You:** confirm the refund arrives.
+53. **You:** give the connector links to 5–10 friends, and approve their orders in `/admin`.
+54. **You:** after 20 orders or 2 weeks with no problems, tell me to switch off approve-first mode and open it up.
+55. **Me:** switch the summary email from daily to weekly once things are steady, if you want, and add a monthly report.
 
 The phases below give the details, the options and my recommendation for each decision.
 
@@ -102,7 +109,81 @@ The phases below give the details, the options and my recommendation for each de
 - **Upscaling:** use AI upscaling, but only when the image is too small for the chosen size.
 - **Usage caps before purchase:** use image fingerprints, ChatGPT's anonymous user ID, per-person connector links and a daily budget (details in Phase 2a).
 - **Store name:** Let’s Get Physical.
+- **Monitoring:** an email to you for every purchase, and counts of how many people connect and how many different people actually use the service (people, not number of uses). Details in “Logging and monitoring” below.
 - **No web or stock images** are ever shown as the artwork. This rule is already in the server's instructions.
+
+---
+
+## Logging and monitoring (built across the phases)
+
+**Goal:** you always know what's happening, without looking for it. Every purchase reaches your inbox, problems reach you within minutes, and one page answers "how many people connected, and how many actually used it?"
+
+### What we count
+
+| Measure | What it means | How it's counted |
+| --- | --- | --- |
+| **People connected** | People who added Let’s Get Physical to their chat app | Each time a chat app connects it loads our list of tools. We record which connector link it used and which chat app it was (ChatGPT, Claude…). With one link per person this is an exact count of people. With one shared link it's an estimate, so per-person links are the recommendation. |
+| **People who used it** | Different people who used at least one tool (a preview, a price or a checkout) | Counted **once per person per day, week and month**, whatever the number of uses. A person is ChatGPT's anonymous user ID (`openai/subject`) when the chat app sends it, otherwise the connector link. |
+| **New and returning people** | First time ever, or back again | From the first day each person was seen |
+| **Funnel, in people** | How far people get | Connected → used a tool → saw Picture 1 → saw a price → opened a payment link → paid. Each step is shown as a number of people and a percentage. |
+| **Orders and money** | Sales | Paid orders, revenue, Prodigi cost, upscaling cost and margin, by day, week and month |
+| **Costs** | What the service spends | Upscaling spend against the daily budget, and Prodigi spend |
+| **Health** | Is it working? | Errors per tool, slow requests, and whether the service is up |
+
+Use counts (how many times each tool ran) are recorded too, but the headline numbers are people.
+
+### Where you see it
+- **Stats page in `/admin`:**
+  - today, the last 7 days, the last 30 days and all time
+  - the funnel in people
+  - a table of connector links showing who connected, first and last seen, people and orders
+  - recent errors
+- **Daily summary email** each morning:
+  - yesterday and the last 7 days: new connections, people who used it, previews, payment links, paid orders, revenue and margin, upscaling spend, errors
+  - anything waiting for you, such as orders to approve
+  - this can switch to weekly once things are steady
+
+### Emails to you, as they happen
+
+| When | What the email says |
+| --- | --- |
+| **Every purchase** | Order number and time; the customer's name, email, phone and delivery address; what they bought (size, frame, fit, quantity) with a thumbnail and a link to the image; amount paid and tax; Prodigi cost, upscaling cost and margin; and a link to approve it in `/admin` while approve-first mode is on |
+| Payment problem | A payment that can't be matched to an order, a wrong amount, or a failed payment notification |
+| Prodigi rejected an order | Why it was rejected, and the automatic refund that went out |
+| Order stuck | Waiting for your approval over 12 hours, approved but not sent to Prodigi within 2 hours, or not shipped within 7 days |
+| Refund or dispute | Any refund, and any dispute (chargeback) opened by a card holder |
+| Customer email bounced | The customer didn't get an update, so you can contact them another way |
+| Upscaling budget | At 80% and at 100% of the daily budget |
+| Errors | Repeated errors, such as 5 in 10 minutes, or one error in payment or ordering |
+| Service down | From the uptime monitor, within a few minutes |
+| Daily check mismatch | Payments, Prodigi orders and our records don't agree |
+| Spending limit reached | An order over the per-order limit, or over the daily order limit, held for you |
+
+To avoid floods of email, repeats of the same alert are grouped into one email per hour.
+
+### Logs
+- **Every request is logged:**
+  - a request number and the time
+  - the tool and the connector link
+  - the chat app and a coded person ID
+  - how long it took, and the result or error
+- **Kept in our own database.** Vercel's own logs are only kept for a short time.
+- **Privacy:**
+  - logs never hold images, chat messages or personal details; those live only on the order
+  - person IDs are stored coded (hashed), never in the form the chat app sends them
+- **Retention:** usage records for 13 months, error details for 30 days.
+- **Kept apart:** test and live data are separate, so testing never inflates the numbers.
+
+### Decisions
+
+| Decision | My recommendation |
+| --- | --- |
+| Address for order emails and alerts | Your own email; add a second person later if you like |
+| Summary email | Daily at launch, weekly once steady |
+| Who counts as one person | ChatGPT's anonymous user ID when it's sent, otherwise the connector link |
+| Connector links | One per person, named, during the invite-only launch, so connections are exact |
+| Uptime monitor | UptimeRobot or Better Stack, free plan |
+| Error tracking | Our own error log and alerts first; add a tool such as Sentry later if needed |
 
 ---
 
@@ -113,7 +194,8 @@ The phases below give the details, the options and my recommendation for each de
 **Your items**
 - [ ] Create a **Stripe account**, or confirm you have one. Test mode is enough for now.
 - [ ] Create a **fal.ai** account with about $10 of credit and an API key, for the upscaler. I'll ask for the key through a secure form, never in the chat.
-- [ ] Choose a **support email** that customers will see.
+- [ ] Choose a **support email** that customers will see, and the **address for order emails and alerts**.
+- [ ] Create a free **Resend** account for emails. Order emails and alerts to your own address work straight away.
 - [ ] Tell me whether you own a **domain** for the store. You'll need one for emails and the go-live.
 
 **Decisions**
@@ -123,10 +205,11 @@ The phases below give the details, the options and my recommendation for each de
 | Who collects the address | A: the Stripe page · B: the chat | A |
 | Currency | USD only · several | USD only for now |
 | Where you ship | Everywhere Prodigi ships · a list | Start with the US, UK, EU and Israel |
+| Payment provider | Stripe (needs a business in a supported country; Israel isn't one) · PayPal · an Israeli provider | PayPal, unless you set up a company in a Stripe country. The build starts in test mode either way. |
 
 ---
 
-## Phase 1: Order records and privacy (me, about 1 day)
+## Phase 1: Order records, privacy and monitoring (me, about 1.5 days)
 
 **Goal:** a private place for orders, and no personal data in public files.
 
@@ -135,6 +218,12 @@ The phases below give the details, the options and my recommendation for each de
 - `request_print` saves to the database; Blob keeps only images.
 - **Remove the public `order.json` files**, including the existing ones, after moving them into the database.
 - **An `/admin` page** behind a password: the order list with thumbnails, customer, address, items and status, plus search and CSV export.
+- **Logging and usage tracking** (see “Logging and monitoring”):
+  - every request is logged to the database
+  - connections are counted by link and chat app
+  - unique people are counted per day, week and month
+- **The Stats page** in `/admin`.
+- **Alert emails** for errors, and the **daily summary email**, sent through Resend.
 
 **Your items**
 - [ ] Approve adding the database in Vercel.
@@ -146,7 +235,10 @@ The phases below give the details, the options and my recommendation for each de
 | How you log in to the admin page | One password now; a proper login (e.g. Google sign-in) before launch |
 | How long to keep unpaid drafts | Delete after 30 days |
 
-**Done when:** `/admin` shows the test requests with every detail, and no order file is public.
+**Done when:**
+- `/admin` shows the test requests with every detail, and no order file is public.
+- The Stats page counts your own connection and use correctly: once, however many times you use it.
+- The daily summary email arrives.
 
 ---
 
@@ -235,7 +327,7 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 **Done when:**
 - In ChatGPT, a small AI image is enhanced once and Picture 1 shows the right crop, frame and quality ratings.
 - Changing the size or frame costs nothing extra.
-- The caps and budget fallback work in tests.
+- The caps and budget fallback work in tests, every upscale's cost is logged, and the 80% and 100% budget emails arrive.
 
 ---
 
@@ -250,7 +342,9 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
   - creates a **Stripe payment page** at the price our server calculated, shown next to Picture 1, with the address collected there and locked to the quoted country
   - returns the link, which expires after 24 hours
 - **Stripe webhook:** checks the signature and the amount, records the customer, address, amount and payment ID, and marks the order "paid".
-- **An email to you** for each paid order. The customer gets Stripe's receipt.
+- **An email to you for every purchase**, with every detail (see the table in “Logging and monitoring”). The customer gets the payment provider's receipt.
+- **Payment alerts:** unmatched payments, wrong amounts and failed payment notifications.
+- **Funnel tracking:** payment links opened and paid, shown on the Stats page.
 
 **Your items**
 - [ ] Add the Stripe **test** keys through the secure form.
@@ -264,7 +358,7 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 | Sales tax | Turn on Stripe Tax in Phase 5 |
 | Promo codes | Allow them |
 
-**Done when:** a test payment in ChatGPT produces a complete paid order in `/admin`, plus an email to you.
+**Done when:** a test payment in ChatGPT produces a complete paid order in `/admin`, a new-order email to you, and the purchase in the Stats funnel.
 
 ---
 
@@ -283,9 +377,14 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
   4. Delivered: sent on delivery, with "reply with a photo if anything is wrong".
 - **Support inbox:** replies to any email reach you.
 - **Admin actions:** approve, refund, cancel (while Prodigi still allows it) and resend an email.
+- **Alerts:**
+  - Prodigi rejections and the refunds that follow
+  - stuck orders (waiting for approval, not sent, not shipped)
+  - refunds and disputes
+  - customer emails that bounce (Resend tells us)
 
 **Your items**
-- [ ] Create a Resend account and verify your domain.
+- [ ] Verify your domain in Resend, so customer emails come from your address.
 - [ ] Follow one test order through to "shipped" in the sandbox.
 
 **Decisions**
@@ -341,7 +440,10 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
   - spending limits ($300 per order and 10 orders a day at first)
   - approve-first mode
   - a daily check that Stripe, Prodigi and the database agree
-  - alerts
+  - the alerts and the summary email from “Logging and monitoring”
+- **Uptime monitoring:** a health check address that an outside monitor calls every few minutes, which emails you if the service is down.
+- **Alert fire drill:** every alert is triggered once on staging, and you confirm each email arrives and makes sense.
+- **Tests for the counting:** one person using the service many times counts once; test data never shows in the live numbers.
 
 ---
 
@@ -352,7 +454,7 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 - [ ] Sales tax or VAT: check with an accountant, then turn on Stripe Tax.
 - [ ] Activate Stripe and add the **live** keys through the secure form.
 - [ ] Add a billing card at Prodigi and the **live** API key.
-- [ ] Turn on two-factor sign-in at Vercel, Stripe, Prodigi and fal.ai.
+- [ ] Turn on two-factor sign-in at Vercel, the payment provider, Prodigi, fal.ai, Resend and the uptime monitor.
 
 **Steps**
 1. A real order to yourself, the smallest print, then judge the print that arrives.
@@ -360,7 +462,15 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 3. 5–10 invited friends, with approve-first mode on.
 4. Open it up after a week with no problems from the daily check, then switch off approve-first mode.
 
-**What I do:** switch to live keys, connect the domain, issue new private connector links, set up alerts and a proper admin login.
+**What I do:**
+- Switch to live keys and connect the domain.
+- Issue new private connector links: one per invitee, named, so the Stats page shows exactly who connected.
+- Point the alerts and the summary email at live data.
+- Add a proper admin login.
+
+**After launch:**
+- Watch the daily summary and the Stats funnel.
+- Switch the summary to weekly once things are steady.
 
 **Decisions**
 | Decision | My recommendation |
@@ -377,4 +487,4 @@ Code from the first version (commit `ebf2e7c`) is reused where it still fits.
 - More products, sizes and currencies.
 - Reminder emails for unpaid checkouts (needs consent).
 
-**Total:** about 8–10 working days of building, plus your accounts and paperwork.
+**Total:** about 9–11 working days of building, including about a day for logging and monitoring, plus your accounts and paperwork.
